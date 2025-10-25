@@ -1,13 +1,13 @@
-import { useState } from 'react';
-import { useAuth } from '../context/AuthContext';
+import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import Alert from '../components/Alert';
+import { useAuth } from '../context/AuthContext';
 import Loader from '../components/Loader';
-import React from 'react';
+import Alert from '../components/Alert';
 
 export default function Login() {
   const navigate = useNavigate();
   const { login } = useAuth();
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [isLoading, setIsLoading] = useState(false);
@@ -18,7 +18,7 @@ export default function Login() {
     if (isLoading) return;
     setError('');
     setIsLoading(true);
-    // Simula una llamada API de inicio de sesión
+
     setTimeout(() => {
       const success = login(email, password);
       setIsLoading(false);
@@ -31,48 +31,47 @@ export default function Login() {
   };
 
   return (
-    <div className="max-w-sm mx-auto mt-10 p-4">
-      {error && <Alert type="error" message={error} />}
-      <form onSubmit={handleSubmit} noValidate>
-        <div className="mb-4">
-          <label className="block text-sm font-medium mb-1" htmlFor="email">Correo Electrónico</label>
-          <input 
-            id="email"
-            type="email" 
-            placeholder="correo@ejemplo.com"
-            required 
-            className="peer w-full border rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent invalid:border-red-500"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-          />
-          <p className="mt-1 text-xs text-red-600 invisible peer-invalid:visible peer-placeholder-shown:invisible">
-            Por favor ingrese un correo electrónico válido.
-          </p>
-        </div>
-        <div className="mb-4">
-          <label className="block text-sm font-medium mb-1" htmlFor="password">Contraseña</label>
-          <input 
-            id="password"
-            type="password" 
-            placeholder="Contraseña"
-            required 
-            minLength={6}
-            className="peer w-full border rounded px-3 py-2 focus:ring-2 focus:ring-blue-500 focus:border-transparent invalid:border-red-500"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-          />
-          <p className="mt-1 text-xs text-red-600 invisible peer-invalid:visible peer-placeholder-shown:invisible">
-            La contraseña debe tener al menos 6 caracteres.
-          </p>
-        </div>
-        <button 
-          type="submit" 
-          className="w-full flex items-center justify-center bg-blue-600 text-white px-4 py-2 rounded hover:bg-blue-700 disabled:bg-blue-400 disabled:opacity-50 disabled:cursor-not-allowed"
-          disabled={isLoading}
-        >
-          {isLoading ? <Loader /> : 'Iniciar Sesión'}
-        </button>
-      </form>
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-100 to-slate-200 px-4">
+      <div className="w-full max-w-md bg-white rounded-2xl shadow-xl p-8 border border-slate-200">
+        <h1 className="text-2xl font-bold mb-6 text-center text-slate-800">Iniciar Sesión en Project G</h1>
+        {error && <Alert type="error" message={error} />}
+        <form onSubmit={handleSubmit} noValidate className="space-y-5">
+          <div>
+            <label htmlFor="email" className="block text-sm font-medium text-slate-700">Correo Electrónico</label>
+            <input
+              id="email"
+              type="email"
+              value={email}
+              required
+              placeholder="usuario@correo.cl"
+              onChange={(e) => setEmail(e.target.value)}
+              className="peer w-full mt-1 p-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 invalid:border-red-500"
+            />
+            <p className="invisible peer-invalid:visible text-sm text-red-600 mt-1">Ingresa un correo válido</p>
+          </div>
+          <div>
+            <label htmlFor="password" className="block text-sm font-medium text-slate-700">Contraseña</label>
+            <input
+              id="password"
+              type="password"
+              value={password}
+              required
+              minLength={6}
+              placeholder="••••••••"
+              onChange={(e) => setPassword(e.target.value)}
+              className="peer w-full mt-1 p-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 invalid:border-red-500"
+            />
+            <p className="invisible peer-invalid:visible text-sm text-red-600 mt-1">Debe tener al menos 6 caracteres</p>
+          </div>
+          <button
+            type="submit"
+            disabled={isLoading}
+            className="w-full bg-blue-600 text-white py-3 rounded-xl hover:bg-blue-700 transition-all disabled:opacity-50 flex justify-center items-center"
+          >
+            {isLoading ? <Loader /> : 'Ingresar'}
+          </button>
+        </form>
+      </div>
     </div>
   );
 }
