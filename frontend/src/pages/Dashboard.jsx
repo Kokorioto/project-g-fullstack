@@ -1,42 +1,105 @@
-import { useAuth } from '../context/AuthContext';
-import { useShop } from '../context/ShopContext';
-import React from 'react';
+import React, { useMemo } from "react";
+import { useAuth } from "../context/AuthContext";
+import { useShop } from "../context/ShopContext";
+import { Link } from "react-router-dom";
+
+const currencyFormatter = new Intl.NumberFormat("es-CL", {
+  style: "currency",
+  currency: "CLP",
+  minimumFractionDigits: 0,
+});
 
 export default function Dashboard() {
-  const { user } = useAuth();
+  const { user, logout } = useAuth();
   const { products, removeProduct } = useShop();
 
-  // Filtra los productos publicados por este usuario
-  const myProducts = products.filter(p => user && p.vendedorId === user.id);
+  const myProducts = useMemo(() => {
+    if (!user) return [];
+    return products.filter((product) => Number(product.sellerId) === Number(user.id));
+  }, [products, user]);
 
-  const handleEdit = (id) => {
-    alert('Funcionalidad de editar no implementada.');
-  };
-
-  const handleDelete = (id) => {
-    if (window.confirm('¿Eliminar este producto?')) {
-      removeProduct(id);
+  const handleDelete = (productId) => {
+    if (!window.confirm("¿Eliminar esta publicación?")) {
+      return;
     }
+    removeProduct(productId);
   };
+
+  if (!user) {
+    return (
+      <div className="max-w-3xl mx-auto py-16 px-4 text-center">
+        <h2 className="text-2xl font-semibold text-slate-900 mb-4">
+          Inicia sesión para gestionar tus publicaciones
+        </h2>
+        <Link
+          to="/login"
+          className="inline-flex items-center px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+        >
+          Ir a login
+        </Link>
+      </div>
+    );
+  }
 
   return (
-    <div className="max-w-lg mx-auto p-4">
-      <h2 className="text-xl font-bold mb-4">Mis Publicaciones</h2>
+    <div className="max-w-5xl mx-auto py-10 px-4">
+      <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4 mb-8">
+        <div>
+          <h1 className="text-3xl font-semibold text-slate-900">Panel de vendedor</h1>
+          <p className="text-sm text-slate-500">
+            Administra tus productos publicados, revisa estados y mantén tus ofertas actualizadas.
+          </p>
+        </div>
+        <div className="flex gap-2">
+          <Link
+            to="/publicar"
+            className="px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+          >
+            Publicar nuevo
+          </Link>
+          <button
+            type="button"
+            onClick={logout}
+            className="px-4 py-2 border border-slate-300 rounded-lg text-slate-700 hover:bg-slate-100"
+          >
+            Cerrar sesión
+          </button>
+        </div>
+      </div>
+
       {myProducts.length === 0 ? (
-        <p className="text-gray-600">No has publicado ningún producto.</p>
+        <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">
+          Aún no publicas productos. Comparte tu primer servicio creativo o cuenta gamer desde el botón “Publicar nuevo”.
+        </div>
       ) : (
         <div className="space-y-4">
-          {myProducts.map(prod => (
-            <div key={prod.id} className="border rounded p-3 flex justify-between items-center">
+          {myProducts.map((product) => (
+            <div
+              key={product.id}
+              className="bg-white border border-slate-200 rounded-xl p-4 flex flex-col md:flex-row md:items-center md:justify-between gap-4"
+            >
               <div>
-                <h3 className="font-medium">{prod.nombre}</h3>
-                <p className="text-sm text-gray-600">${prod.precio}</p>
+                <h3 className="text-lg font-semibold text-slate-900">{product.name}</h3>
+                <p className="text-sm text-slate-500">{product.category}</p>
+                <p className="text-base font-semibold text-indigo-600 mt-1">
+                  {currencyFormatter.format(Number(product.price || 0))}
+                </p>
+                <p className="text-xs text-slate-400 mt-1">
+                  Estado: {product.status === "published" ? "Publicado" : product.status}
+                </p>
               </div>
-              <div className="space-x-2">
-                <button onClick={() => handleEdit(prod.id)} className="px-3 py-1 text-sm bg-gray-200 rounded hover:bg-gray-300">
-                  Editar
-                </button>
-                <button onClick={() => handleDelete(prod.id)} className="px-3 py-1 text-sm bg-red-600 text-white rounded hover:bg-red-700">
+              <div className="flex gap-2">
+                <Link
+                  to={`/productos/${product.id}`}
+                  className="px-4 py-2 border border-slate-300 rounded-lg text-sm text-slate-700 hover:bg-slate-100"
+                >
+                  Ver ficha
+                </Link>
+                <button
+                  type="button"
+                  onClick={() => handleDelete(product.id)}
+                  className="px-4 py-2 bg-red-600 text-white rounded-lg text-sm hover:bg-red-700"
+                >
                   Eliminar
                 </button>
               </div>

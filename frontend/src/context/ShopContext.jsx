@@ -1,69 +1,123 @@
-import { createContext, useContext, useState } from 'react';
-import React from 'react';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useMemo,
+  useState,
+} from "react";
+import { getProducts, publishProduct as publishProductRequest } from "../services/api";
 
 const ShopContext = createContext(null);
 
 export function ShopProvider({ children }) {
-  // Productos de ejemplo iniciales
-  const [products, setProducts] = useState([
-    {
-      id: 1,
-      nombre: 'Producto 1',
-      precio: 100,
-      calificacion: 4,
-      imagen: 'https://via.placeholder.com/200?text=Producto+1',
-      vendedorId: 2
-    },
-    {
-      id: 2,
-      nombre: 'Producto 2',
-      precio: 200,
-      calificacion: 5,
-      imagen: 'https://via.placeholder.com/200?text=Producto+2',
-      vendedorId: 2
-    },
-    {
-      id: 3,
-      nombre: 'Producto 3',
-      precio: 150,
-      calificacion: 3,
-      imagen: 'https://via.placeholder.com/200?text=Producto+3',
-      vendedorId: 3
-    }
-  ]);
-
+  const [products, setProducts] = useState([]);
   const [cartItems, setCartItems] = useState([]);
+  const [isLoadingProducts, setIsLoadingProducts] = useState(false);
+  const [productFilters, setProductFilters] = useState({
+    search: "",
+    categories: [],
+    minPrice: "",
+    maxPrice: "",
+    sort: "newest",
+    page: 1,
+    limit: 24,
+  });
+  const [meta, setMeta] = useState({
+    page: 1,
+    limit: 24,
+    totalItems: 0,
+    totalPages: 1,
+    hasMore: false,
+  });
 
-  const addProduct = (prod) => {
-    // Asigna un nuevo ID incremental al producto
-    const newId = products.length ? products[products.length - 1].id + 1 : 1;
-    const newProduct = { ...prod, id: newId };
-    setProducts([...products, newProduct]);
-  };
+  const fetchProducts = useCallback(
+    async (overrides = {}) => {
+      const params = { ...productFilters, ...overrides };
+      setIsLoadingProducts(true);
+      try {
+        const { data } = await getProducts({
+          search: params.search || undefined,
+          categories:
+            params.categories && params.categories.length > 0
+              ? params.categories.join(",")
+              : undefined,
+          minPrice: params.minPrice || undefined,
+          maxPrice: params.maxPrice || undefined,
+          sort: params.sort,
+          page: params.page,
+          limit: params.limit,
+        });
 
-  const removeProduct = (id) => {
-    setProducts(products.filter((p) => p.id !== id));
-    // Remueve también del carrito si estaba agregado
-    setCartItems(cartItems.filter((item) => item.id !== id));
-  };
-
-  const addToCart = (product) => {
-    setCartItems([...cartItems, product]);
-  };
-
-  const removeFromCart = (id) => {
-    setCartItems(cartItems.filter((item) => item.id !== id));
-  };
-
-  const clearCart = () => {
-    setCartItems([]);
-  };
-
-  return (
-    <ShopContext.Provider value={{ products, cartItems, addProduct, removeProduct, addToCart, removeFromCart, clearCart }}>
-      {children}
-    </ShopContext.Provider>
+        setProducts(data.items);
+        setMeta(data.meta);
+        setProductFilters(params);
+        return { success: true, data };
+      } catch (error) {
+        console.error("Error al cargar productos", error);
+        return {
+          success: false,
+          message: error.response?.data?.message || "No se pudieron cargar los productos",
+        };
+      } finally {
+        setIsLoadingProducts(false);
+      }
+    },
+    [productFilters]
   );
+
+  const publishProduct = useCallback(async (payload) => {
+    const { data } = await publishProductRequest(payload);
+    setProducts((prev) => [data, ...prev]);
+    return data;
+  }, []);
+
+  const addToCart = useCallback((product) => {
+    setCartItems((prev) => [...prev, product]);
+  }, []);
+
+  const removeProduct = useCallback((productId) => {
+    setProducts((prev) => prev.filter((product) => product.id !== productId));
+  }, []);
+
+  const removeFromCart = useCallback((productId) => {
+    setCartItems((prev) => prev.filter((item) => item.id !== productId));
+  }, []);
+
+  const clearCart = useCallback(() => {
+    setCartItems([]);
+  }, []);
+
+  const value = useMemo(
+    () => ({
+      products,
+      cartItems,
+      isLoadingProducts,
+      productFilters,
+      meta,
+      fetchProducts,
+      publishProduct,
+      addToCart,
+      removeProduct,
+      removeFromCart,
+      clearCart,
+      setProductFilters,
+    }),
+    [
+      products,
+      cartItems,
+      isLoadingProducts,
+      productFilters,
+      meta,
+      fetchProducts,
+      publishProduct,
+      addToCart,
+      removeProduct,
+      removeFromCart,
+      clearCart,
+    ]
+  );
+
+  return <ShopContext.Provider value={value}>{children}</ShopContext.Provider>;
 }
 
 export function useShop() {

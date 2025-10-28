@@ -1,5 +1,5 @@
-import jwt from "jsonwebtoken";
 import dotenv from "dotenv";
+import jwt from "../utils/jwt.js";
 dotenv.config();
 
 export const verifyToken = (req, res, next) => {

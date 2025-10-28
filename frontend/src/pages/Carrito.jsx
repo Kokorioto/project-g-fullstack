@@ -6,7 +6,7 @@ import React from 'react';
 export default function Carrito() {
   const { cartItems, removeFromCart, clearCart } = useShop();
   const [success, setSuccess] = useState('');
-  const total = cartItems.reduce((sum, item) => sum + item.precio, 0);
+  const total = cartItems.reduce((sum, item) => sum + Number(item.price || 0), 0);
   const hasItems = cartItems.length > 0;
 
   const handleRemove = (id) => {
@@ -26,11 +26,11 @@ export default function Carrito() {
       {hasItems ? (
         <>
           <ul className="mb-4">
-            {cartItems.map((item, index) => (
-              <li key={index} className="flex justify-between items-center border-b py-2">
-                <span>{item.nombre}</span>
+            {cartItems.map((item) => (
+              <li key={item.id} className="flex justify-between items-center border-b py-2">
+                <span>{item.name}</span>
                 <div>
-                  <span className="mr-4 font-medium">${item.precio}</span>
+                  <span className="mr-4 font-medium">${Number(item.price || 0).toLocaleString('es-CL')}</span>
                   <button onClick={() => handleRemove(item.id)} className="text-red-600 hover:underline text-sm">
                     Quitar
                   </button>
@@ -39,7 +39,7 @@ export default function Carrito() {
             ))}
           </ul>
           <div className="text-right font-semibold mb-4">
-            Total: ${total}
+            Total: ${total.toLocaleString('es-CL')}
           </div>
           <button onClick={handlePurchase} className="w-full bg-green-600 text-white px-4 py-2 rounded hover:bg-green-700">
             Finalizar Compra

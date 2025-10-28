@@ -1,33 +1,29 @@
-import React, { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { useAuth } from '../context/AuthContext';
-import Loader from '../components/Loader';
-import Alert from '../components/Alert';
+import React, { useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import Loader from "../components/Loader";
+import Alert from "../components/Alert";
 
 export default function Login() {
   const navigate = useNavigate();
-  const { login } = useAuth();
+  const { login, isAuthenticating } = useAuth();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleSubmit = (e) => {
-    e.preventDefault();
-    if (isLoading) return;
+  const handleSubmit = async (event) => {
+    event.preventDefault();
     setError('');
-    setIsLoading(true);
 
-    setTimeout(() => {
-      const success = login(email, password);
-      setIsLoading(false);
-      if (!success) {
-        setError('Correo o contraseña incorrectos');
-      } else {
-        navigate('/dashboard');
-      }
-    }, 1000);
+    const result = await login(email, password);
+
+    if (!result.success) {
+      setError(result.message || 'Correo o contraseña incorrectos');
+      return;
+    }
+
+    navigate('/dashboard');
   };
 
   return (
@@ -65,10 +61,10 @@ export default function Login() {
           </div>
           <button
             type="submit"
-            disabled={isLoading}
+            disabled={isAuthenticating}
             className="w-full bg-blue-600 text-white py-3 rounded-xl hover:bg-blue-700 transition-all disabled:opacity-50 flex justify-center items-center"
           >
-            {isLoading ? <Loader /> : 'Ingresar'}
+            {isAuthenticating ? <Loader /> : 'Ingresar'}
           </button>
         </form>
       </div>
