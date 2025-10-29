@@ -1,0 +1,57 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    container_name: projectg_backend
+    env_file:
+      - backend/.env
+    environment:
+      # Override DB host when running inside the Docker network
+      DATABASE_URL: postgres://projectg:projectg@db:5432/projectg
+    ports:
+      - "3001:3001"
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+  frontend:
+    image: node:20-slim
+    container_name: projectg_frontend
+    working_dir: /app
+    environment:
+      - HOST=0.0.0.0
+      - CHOKIDAR_USEPOLLING=true
+      - VITE_API_URL=http://localhost:3001/api
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    command: sh -c "npm ci && npm run dev"
+    ports:
+      - "5173:5173"
+    depends_on:
+      - backend
+  db:
+    image: postgres:16
+    container_name: projectg_db
+    environment:
+      POSTGRES_USER: projectg
+      POSTGRES_PASSWORD: projectg
+      POSTGRES_DB: projectg
+      TZ: America/Santiago
+    ports:
+      - "5432:5432"
+    volumes:
+      # Volumen de datos (persistente)
+      - pgdata:/var/lib/postgresql/data
+      # Carga automática del schema SOLO en el primer arranque (DB vacía)
+      - ./schema.sql:/docker-entrypoint-initdb.d/001-schema.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "projectg", "-d", "projectg"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+    restart: unless-stopped
+
+volumes:
+  pgdata: {}
