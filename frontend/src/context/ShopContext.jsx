@@ -79,6 +79,11 @@ export function ShopProvider({ children }) {
     setProducts((prev) => prev.filter((product) => product.id !== productId));
   }, []);
 
+  const updateProductLocal = useCallback((updated) => {
+    if (!updated || !updated.id) return;
+    setProducts((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
+  }, []);
+
   const removeFromCart = useCallback((productId) => {
     setCartItems((prev) => prev.filter((item) => item.id !== productId));
   }, []);
@@ -98,6 +103,7 @@ export function ShopProvider({ children }) {
       publishProduct,
       addToCart,
       removeProduct,
+      updateProductLocal,
       removeFromCart,
       clearCart,
       setProductFilters,
@@ -112,6 +118,7 @@ export function ShopProvider({ children }) {
       publishProduct,
       addToCart,
       removeProduct,
+      updateProductLocal,
       removeFromCart,
       clearCart,
     ]

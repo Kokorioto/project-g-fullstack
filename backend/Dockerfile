@@ -9,7 +9,8 @@ WORKDIR /app
 
 # Install dependencies first for better layer caching
 COPY backend/package*.json ./
-RUN npm ci --omit=dev
+# Use npm install to allow lock refresh when dependencies change in dev
+RUN npm install --omit=dev
 
 # Copy source
 COPY backend/ .

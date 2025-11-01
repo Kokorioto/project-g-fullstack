@@ -27,15 +27,18 @@ export default function Checkout() {
     setIsSubmitting(true);
     try {
       const headers = { Authorization: `Bearer ${token}` };
+      const base = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+      const created = [];
       for (const item of cartItems) {
-        await axios.post(
-          `${import.meta.env.VITE_API_URL || "http://localhost:3001/api"}/orders`,
-          { productId: item.id, quantity: 1 },
-          { headers }
-        );
+        const { data } = await axios.post(`${base}/orders`, { productId: item.id, quantity: 1 }, { headers });
+        created.push(data);
+      }
+      // Simula pasarela de pago: aprobar inmediatamente
+      for (const order of created) {
+        await axios.post(`${base}/orders/${order.id}/pay`, {}, { headers });
       }
       clearCart();
-      addToast("Orden confirmada", "success");
+      addToast("Pago aprobado (demo) y órdenes confirmadas", "success");
     } catch (e) {
       addToast("No pudimos crear la orden", "error");
     } finally {

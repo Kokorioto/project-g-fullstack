@@ -124,6 +124,10 @@ const Catalogo = () => {
             <p className="text-slate-900 font-bold text-base mb-2">
               {formatCurrency.format(Number(product.price || 0))}
             </p>
+            <div className="flex items-center justify-between text-xs text-slate-500 mb-2">
+              <span>Vendedor: {product.vendorName || "-"}</span>
+              <span>{product.vendorRating ? `★ ${product.vendorRating}` : "★ -"} · {product.salesCount || 0} ventas</span>
+            </div>
             <p className="text-xs uppercase tracking-wide text-indigo-600 font-semibold mb-2">
               {product.category || "General"}
             </p>
@@ -162,7 +166,7 @@ const Catalogo = () => {
   );
 
   return (
-    <div className="min-h-screen bg-slate-50">
+    <div className="min-h-screen bg-amber-50">
       <div className="bg-gradient-to-r from-indigo-600 to-purple-600">
         <div className="container mx-auto px-4 py-8 text-white flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div className="flex-1">

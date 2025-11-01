@@ -9,7 +9,8 @@ import ProductDetail from './pages/ProductDetail';
 import Checkout from './pages/Checkout';
 import Dashboard from './pages/Dashboard';
 import Carrito from './pages/Carrito';
-import Verificacion from './pages/Verificacion';
+import Perfil from './pages/Perfil.jsx';
+import AdminPanel from './pages/AdminPanel';
 import Soporte from './pages/Soporte';
 import React from 'react';
 
@@ -27,7 +28,8 @@ export default function App() {
         <Route path="/productos/:id" element={<ProductDetail />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/carrito" element={<Carrito />} />
-        <Route path="/verificacion" element={user ? <Verificacion /> : <Navigate to="/login" />} />
+        <Route path="/perfil" element={user ? <Perfil /> : <Navigate to="/login" />} />
+        <Route path="/admin" element={user && (user.role === 'admin' || user.isSuperadmin) ? <AdminPanel /> : <Navigate to="/" />} />
         <Route path="/soporte" element={<Soporte />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>

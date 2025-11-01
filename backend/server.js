@@ -1,12 +1,14 @@
 import express from "express";
 import cors from "cors";
+import helmet from "helmet";
 import dotenv from "dotenv";
-import connectDB from "./config/db.js";
+import connectDB, { pool } from "./config/db.js";
 import requestLogger from "./middlewares/requestLogger.js";
 
 import productRoutes from "./routes/products.js";
 import userRoutes from "./routes/users.js";
 import orderRoutes from "./routes/orders.js";
+import adminRoutes from "./routes/admin.js";
 
 dotenv.config();
 
@@ -17,14 +19,44 @@ const PORT = process.env.PORT || 5000;
 connectDB();
 
 // Middleware
-app.use(cors());
-app.use(express.json());
+const allowedOrigin = process.env.CORS_ORIGIN || "http://localhost:5173";
+app.use(
+  cors({
+    origin: allowedOrigin,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization"],
+    credentials: false,
+  })
+);
+
+// Helmet + CSP (desarrollo permite Vite y websockets)
+const isProd = process.env.NODE_ENV === "production";
+const cspDirectives = {
+  defaultSrc: ["'self'"],
+  scriptSrc: ["'self'", "'unsafe-inline'"],
+  styleSrc: ["'self'", "'unsafe-inline'"],
+  imgSrc: ["'self'", "data:", "blob:", "https://source.unsplash.com", "https://images.unsplash.com", "https://picsum.photos"],
+  connectSrc: ["'self'", allowedOrigin, "ws://localhost:5173", "ws://127.0.0.1:5173"],
+  frameAncestors: ["'none'"],
+};
+app.use(
+  helmet({
+    contentSecurityPolicy: isProd ? { useDefaults: true, directives: cspDirectives } : false,
+    frameguard: { action: "deny" },
+    referrerPolicy: { policy: "strict-origin-when-cross-origin" },
+    noSniff: true,
+  })
+);
+
+// Aceptar hasta ~6MB para KYC base64 sin exceder límites
+app.use(express.json({ limit: "6mb" }));
 app.use(requestLogger);
 
 // Rutas
 app.use("/api/products", productRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/orders", orderRoutes);
+app.use("/api/admin", adminRoutes);
 
 // Ruta raíz
 app.get("/", (req, res) => {
@@ -34,3 +66,112 @@ app.get("/", (req, res) => {
 app.listen(PORT, () => {
   console.log(`Servidor backend escuchando en http://localhost:${PORT}`);
 });
+
+// Bootstrap: asegurar columnas/tablas requeridas y crear super admin si falta
+(async () => {
+  try {
+    // users: nombre, role, is_verified, status, is_superadmin, username
+    await pool.query(`
+      ALTER TABLE IF EXISTS users
+        ADD COLUMN IF NOT EXISTS nombre TEXT,
+        ADD COLUMN IF NOT EXISTS role TEXT NOT NULL DEFAULT 'user',
+        ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active',
+        ADD COLUMN IF NOT EXISTS is_superadmin BOOLEAN NOT NULL DEFAULT FALSE,
+        ADD COLUMN IF NOT EXISTS username VARCHAR(32);
+    `);
+
+    // verification_requests table
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS verification_requests (
+        id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+        user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+        payload JSONB,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        decided_at TIMESTAMPTZ
+      );
+      CREATE INDEX IF NOT EXISTS idx_verif_user ON verification_requests(user_id);
+      CREATE INDEX IF NOT EXISTS idx_verif_status ON verification_requests(status);
+    `);
+
+    // Super admin bootstrap (idempotente)
+    const adminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL || "soporte.projectg@gmail.com";
+    const adminName = process.env.BOOTSTRAP_ADMIN_NAME || "AdminPG";
+    const adminPass = process.env.BOOTSTRAP_ADMIN_PASSWORD || "InacapPG2026";
+    const { rows } = await pool.query("SELECT id FROM users WHERE email = $1", [adminEmail]);
+    if (rows.length === 0) {
+      // Hash minimal: defer to bcrypt in app layer if available
+      const bcrypt = await import("bcrypt");
+      const hash = await bcrypt.default.hash(adminPass, 10);
+      await pool.query(
+        `INSERT INTO users (email, password_hash, username, nombre, role, is_verified, status, is_superadmin)
+         VALUES ($1, $2, $3, $4, 'admin', TRUE, 'active', TRUE)`,
+        [adminEmail, hash, adminName.toLowerCase(), adminName]
+      );
+      console.log("Bootstrap: superadmin creado");
+    }
+  } catch (e) {
+    console.warn("Bootstrap parcial falló:", e?.message || e);
+  }
+})();
+
+// Seed de demostración (no afecta producción)
+(async () => {
+  try {
+    if (process.env.SEED_DEMO !== "true") return;
+    // Verifica si existe tabla products
+    const exists = await pool.query(
+      "SELECT to_regclass('public.products') as t"
+    );
+    if (!exists.rows[0] || !exists.rows[0].t) return;
+
+    const { rows } = await pool.query("SELECT COUNT(1)::int AS c FROM products");
+    const count = rows?.[0]?.c || 0;
+    if (count >= 40) return;
+
+    const demo = [
+      ["Cuenta Smurf LoL", "Nivel 30 con campeones básicos", 8500, "Cuentas", "https://source.unsplash.com/featured/400x300?league-of-legends", 5],
+      ["Skin CS2 AWP", "AWP skin popular para destacar", 12000, "Items", "https://source.unsplash.com/featured/400x300?csgo", 8],
+      ["Diseño banner Twitch", "Diseño profesional para tu canal", 18000, "Disenos", "https://source.unsplash.com/featured/400x300?design", 10],
+      ["Coaching Valorant", "Sesión 1h con Coach Radiant", 20000, "Coaching", "https://source.unsplash.com/featured/400x300?valorant", 20],
+      ["Edición de logo", "Logo estilizado para eSports", 15000, "Servicios Creativos", "https://source.unsplash.com/featured/400x300?logo", 15],
+      ["Gift Card Steam $10", "Código digital inmediato", 9500, "Gift Cards", "https://source.unsplash.com/featured/400x300?steam", 50],
+    ];
+    // Genera hasta 40 variaciones
+    const values = [];
+
+    // Vendedor: superadmin si existe
+    const superAdminRow = await pool.query(
+      "SELECT id FROM users WHERE is_superadmin = TRUE ORDER BY created_at ASC LIMIT 1"
+    );
+    const superAdminId = superAdminRow.rows?.[0]?.id || null;
+    for (let i = 0; i < 40; i += 1) {
+      const base = demo[i % demo.length];
+      const price = base[2] + (i % 5) * 500;
+      const stock = Math.max(1, base[5] - (i % 7));
+      values.push({
+        name: `${base[0]} #${(i + 1).toString().padStart(2, "0")}`,
+        description: base[1],
+        price,
+        category: base[3],
+        image: base[4],
+        stock,
+        sellerId: superAdminId,
+      });
+    }
+
+    const text = `INSERT INTO products (name, description, price, category, thumbnail_url, stock, status, seller_id)
+                  VALUES ${values
+                    .map(
+                      (_, idx) =>
+                        `($${idx * 7 + 1}, $${idx * 7 + 2}, $${idx * 7 + 3}, $${idx * 7 + 4}, $${idx * 7 + 5}, $${idx * 7 + 6}, 'published', $${idx * 7 + 7})`
+                    )
+                    .join(",")}`;
+    const params = values.flatMap((v) => [v.name, v.description, v.price, v.category, v.image, v.stock, v.sellerId]);
+    await pool.query(text, params);
+    console.log("Seed DEMO: productos insertados");
+  } catch (err) {
+    console.warn("Seed DEMO omitido:", err?.message || err);
+  }
+})();

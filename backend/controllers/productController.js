@@ -1,4 +1,4 @@
-import { pool } from "../config/db.js";
+﻿import { pool } from "../config/db.js";
 
 const DEFAULT_PAGE_SIZE = 24;
 const MAX_PAGE_SIZE = 48;
@@ -114,8 +114,13 @@ export const listProducts = async (req, res) => {
       COALESCE(p.status, 'published') AS status,
       p.created_at,
       p.seller_id,
+      COALESCE(u.nombre, u.username, u.email) AS vendor_name,
+      u.id AS vendor_id,
+      COALESCE((SELECT COUNT(1) FROM orders_simple o WHERE o.product_id = p.id AND o.status = 'paid'), 0) AS sales_count,
+      ROUND(COALESCE((SELECT AVG(r.rating) FROM reviews r WHERE r.reviewee_id = p.seller_id), 0)::numeric, 1) AS vendor_rating,
       COUNT(*) OVER() AS total_items
     FROM products p
+    LEFT JOIN users u ON u.id = p.seller_id
     ${whereClause}
     ${orderClause}
     LIMIT $${index}
@@ -183,8 +188,13 @@ export const getProductById = async (req, res) => {
           COALESCE(p.stock, 0) AS stock,
           COALESCE(p.status, 'published') AS status,
           p.created_at,
-          p.seller_id
+          p.seller_id,
+          COALESCE(u.nombre, u.username, u.email) AS vendor_name,
+          u.id AS vendor_id,
+          COALESCE((SELECT COUNT(1) FROM orders_simple o WHERE o.product_id = p.id AND o.status = 'paid'), 0) AS sales_count,
+          ROUND(COALESCE((SELECT AVG(r.rating) FROM reviews r WHERE r.reviewee_id = p.seller_id), 0)::numeric, 1) AS vendor_rating
         FROM products p
+        LEFT JOIN users u ON u.id = p.seller_id
         WHERE p.id = $1
       `,
       [id]
@@ -208,6 +218,10 @@ export const getProductById = async (req, res) => {
       deliveryTimeHours: delivery_time_hours,
       createdAt: created_at,
       sellerId: seller_id,
+      vendorName: vendor_name,
+      vendorId: vendor_id,
+      salesCount: Number(rows[0].sales_count || 0),
+      vendorRating: rows[0].vendor_rating !== null ? Number(rows[0].vendor_rating) : null,
       status,
     });
   } catch (error) {
@@ -236,15 +250,12 @@ export const createProduct = async (req, res) => {
     return res.status(400).json({ message: "Nombre, descripción y precio son obligatorios" });
   }
 
-  const numericPrice = Number(price);
-  if (!Number.isFinite(numericPrice) || numericPrice <= 0) {
-    return res.status(400).json({ message: "Precio inválido" });
-  }
+  const numericPrice = Number(price);\n  if (!Number.isFinite(numericPrice) || numericPrice <= 0 || numericPrice > 10000000) {\n    return res.status(400).json({ message: "Precio inválido" });\n  }
 
   const numericDeliveryTime = deliveryTimeHours ? Number(deliveryTimeHours) : null;
   const numericStock = stock ? Number(stock) : null;
 
-  const columns = [
+  const trimmedName = String(name).trim();\n  const trimmedDesc = String(description).trim();\n  if (trimmedName.length < 3 || trimmedName.length > 100) {\n    return res.status(400).json({ message: "Nombre debe tener 3 a 100 caracteres" });\n  }\n  if (trimmedDesc.length < 10 || trimmedDesc.length > 2000) {\n    return res.status(400).json({ message: "Descripción debe tener 10 a 2000 caracteres" });\n  }\n\n  const columns = [
     "name",
     "description",
     "price",
@@ -253,8 +264,7 @@ export const createProduct = async (req, res) => {
   ];
   const placeholders = ["$1", "$2", "$3", "$4", "$5"];
   const values = [
-    name.trim(),
-    description.trim(),
+    trimmedName,\n    trimmedDesc,
     numericPrice,
     sellerId,
     "published",
@@ -269,10 +279,7 @@ export const createProduct = async (req, res) => {
     parameterIndex += 1;
   }
 
-  if (imageUrl) {
-    columns.push("thumbnail_url");
-    placeholders.push(`$${parameterIndex}`);
-    values.push(imageUrl.trim());
+  if (imageUrl) {\n    columns.push("thumbnail_url");\n    placeholders.push(`${parameterIndex}`);\n    const v = String(imageUrl).trim();\n    if (!/^https?:\/\//i.test(v)) {\n      return res.status(400).json({ message: "URL de imagen inválida" });\n    }\n    values.push(v);
     parameterIndex += 1;
   }
 
@@ -331,3 +338,80 @@ export const createProduct = async (req, res) => {
     return res.status(500).json({ message: "Error al crear producto" });
   }
 };
+
+export const updateProduct = async (req, res) => {
+  const { id } = req.params;
+  const actor = req.user || {};
+  const { name, description, price, category, imageUrl, deliveryTimeHours, stock, status } = req.body || {};
+
+  const sets = [];
+  const values = [];
+  let i = 1;
+  if (name !== undefined) { sets.push(`name = $${i}`); values.push(String(name).trim()); i += 1; }
+  if (description !== undefined) { sets.push(`description = $${i}`); values.push(String(description).trim()); i += 1; }
+  if (price !== undefined) { const n = Number(price); if (!Number.isFinite(n) || n <= 0 || n > 10000000) return res.status(400).json({ message: "Precio inválido" }); sets.push(`price = $${i}`); values.push(n); i += 1; }
+  if (category !== undefined) { sets.push(`category = $${i}`); values.push(category ? String(category).trim() : null); i += 1; }
+  if (imageUrl !== undefined) { sets.push(`thumbnail_url = $${i}`); values.push(imageUrl ? String(imageUrl).trim() : null); i += 1; }
+  if (deliveryTimeHours !== undefined) { const d = Number(deliveryTimeHours); sets.push(`delivery_time_hours = $${i}`); values.push(Number.isFinite(d) ? d : null); i += 1; }
+  if (stock !== undefined) { const s = Math.max(0, Math.floor(Number(stock) || 0)); sets.push(`stock = $${i}`); values.push(s); i += 1; }
+  if (status !== undefined) { sets.push(`status = $${i}`); values.push(String(status)); i += 1; }
+
+  if (sets.length === 0) return res.status(400).json({ message: "Sin cambios" });
+
+  try {
+    // Verify ownership or admin
+    const { rows: found } = await pool.query("SELECT seller_id FROM products WHERE id = $1", [id]);
+    if (found.length === 0) return res.status(404).json({ message: "Producto no encontrado" });
+    const ownerId = found[0].seller_id;
+    const isOwner = actor && actor.id && ownerId && actor.id === ownerId;
+    const isAdmin = actor && (actor.role === 'admin' || actor.isSuperadmin);
+    if (!isOwner && !isAdmin) return res.status(403).json({ message: "No autorizado" });
+
+    const { rows } = await pool.query(
+      `UPDATE products SET ${sets.join(", ")}
+       WHERE id = $${i}
+       RETURNING id, name, description, price, COALESCE(category,'General') AS category,
+                 COALESCE(thumbnail_url, '') AS image_url, COALESCE(delivery_time_hours,0) AS delivery_time_hours,
+                 COALESCE(stock,0) AS stock, COALESCE(status,'published') AS status, seller_id, created_at`,
+      [...values, id]
+    );
+    const r = rows[0];
+    return res.json({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      price: r.price,
+      category: r.category,
+      imageUrl: r.image_url,
+      deliveryTimeHours: r.delivery_time_hours,
+      stock: r.stock,
+      status: r.status,
+      sellerId: r.seller_id,
+      createdAt: r.created_at,
+    });
+  } catch (e) {
+    console.error("Error al actualizar producto", e);
+    return res.status(500).json({ message: "Error al actualizar producto" });
+  }
+};
+
+export const deleteProduct = async (req, res) => {
+  const { id } = req.params;
+  const actor = req.user || {};
+  try {
+    const { rows: found } = await pool.query("SELECT seller_id FROM products WHERE id = $1", [id]);
+    if (found.length === 0) return res.status(404).json({ message: "Producto no encontrado" });
+    const ownerId = found[0].seller_id;
+    const isOwner = actor && actor.id && ownerId && actor.id === ownerId;
+    const isAdmin = actor && (actor.role === 'admin' || actor.isSuperadmin);
+    if (!isOwner && !isAdmin) return res.status(403).json({ message: "No autorizado" });
+
+    await pool.query("DELETE FROM products WHERE id = $1", [id]);
+    return res.json({ ok: true });
+  } catch (e) {
+    console.error("Error al eliminar producto", e);
+    return res.status(500).json({ message: "Error al eliminar producto" });
+  }
+};
+
+
