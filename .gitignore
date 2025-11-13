@@ -1,2 +1,3 @@
 backend/.env
 frontend/.env.production
+frontend/.env
