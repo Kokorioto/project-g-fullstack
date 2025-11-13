@@ -2,13 +2,15 @@ import React, { useMemo, useState } from "react";
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import axios from "axios";
+import { createOrder as createOrderApi, webpayInit } from "../services/api";
+import { useNavigate } from "react-router-dom";
 
 export default function Checkout() {
-  const { cartItems, clearCart } = useShop();
-  const { isAuthenticated, token } = useAuth();
+  const { cartItems } = useShop();
+  const { isAuthenticated } = useAuth();
   const { addToast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const navigate = useNavigate();
 
   const total = useMemo(
     () => cartItems.reduce((sum, item) => sum + Number(item.price || 0), 0),
@@ -26,19 +28,14 @@ export default function Checkout() {
     }
     setIsSubmitting(true);
     try {
-      const headers = { Authorization: `Bearer ${token}` };
-      const base = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
-      const created = [];
-      for (const item of cartItems) {
-        const { data } = await axios.post(`${base}/orders`, { productId: item.id, quantity: 1 }, { headers });
-        created.push(data);
-      }
-      // Simula pasarela de pago: aprobar inmediatamente
-      for (const order of created) {
-        await axios.post(`${base}/orders/${order.id}/pay`, {}, { headers });
-      }
-      clearCart();
-      addToast("Pago aprobado (demo) y órdenes confirmadas", "success");
+      // Flujo mínimo: tomar solo el primer item y procesar usando listingId
+      const item = cartItems[0];
+      const listingId = item.listingId || item.listing_id;
+      if (!listingId) throw new Error('El producto no tiene listingId');
+      const { data: order } = await createOrderApi(listingId);
+      const { data: init } = await webpayInit(order.id, { 'Idempotency-Key': `ck-${Date.now()}` });
+      // Redirigir a pantalla de pago con token simulado
+      navigate(`/pago?order_id=${order.id}&token=${encodeURIComponent(init.token)}`);
     } catch (e) {
       addToast("No pudimos crear la orden", "error");
     } finally {
@@ -86,4 +83,3 @@ export default function Checkout() {
     </div>
   );
 }
-

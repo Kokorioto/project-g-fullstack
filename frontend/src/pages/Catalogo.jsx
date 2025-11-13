@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import apiClient from "../services/api";
 import { Link } from "react-router-dom";
 import { useShop } from "../context/ShopContext";
 
@@ -97,10 +98,18 @@ const Catalogo = () => {
     }
   };
 
+  const baseApi = useMemo(() => {
+    try { return new URL(apiClient.defaults.baseURL).origin; } catch { return "http://localhost:3001"; }
+  }, []);
+
   const productCards = useMemo(
     () =>
       products.map((product) => {
-        const imageUrl = product.imageUrl || buildPlaceholderImage(product.category);
+        let imageUrl = product.imageUrl || "";
+        if (imageUrl && imageUrl.startsWith('/uploads')) {
+          imageUrl = baseApi + imageUrl;
+        }
+        if (!imageUrl) imageUrl = buildPlaceholderImage(product.category);
         const publishedAt = product.createdAt ? new Date(product.createdAt) : null;
         const productName = product.name || product.title;
         const productDescription = product.description || product.summary || "";
@@ -162,7 +171,7 @@ const Catalogo = () => {
           </div>
         );
       }),
-    [products, addToCart]
+    [products, addToCart, baseApi]
   );
 
   return (

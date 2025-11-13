@@ -3,12 +3,18 @@ import cors from "cors";
 import helmet from "helmet";
 import dotenv from "dotenv";
 import connectDB, { pool } from "./config/db.js";
+import { withRequestId, errorHandler } from "./middleware/errorHandler.js";
 import requestLogger from "./middlewares/requestLogger.js";
 
 import productRoutes from "./routes/products.js";
 import userRoutes from "./routes/users.js";
 import orderRoutes from "./routes/orders.js";
 import adminRoutes from "./routes/admin.js";
+import paymentsRouter from "./routes/payments.js";
+import chatRouter from "./routes/chat.js";
+import path from "path";
+import notificationsRouter from "./routes/notifications.js";
+import { initWs } from "./services/ws.js";
 
 dotenv.config();
 
@@ -45,27 +51,108 @@ app.use(
     frameguard: { action: "deny" },
     referrerPolicy: { policy: "strict-origin-when-cross-origin" },
     noSniff: true,
+    // Para permitir cargar imágenes desde otro origen (5173 -> 3001)
+    crossOriginResourcePolicy: { policy: 'cross-origin' },
   })
 );
 
 // Aceptar hasta ~6MB para KYC base64 sin exceder límites
 app.use(express.json({ limit: "6mb" }));
 app.use(requestLogger);
+// Request-ID para trazabilidad
+app.use(withRequestId);
 
 // Rutas
 app.use("/api/products", productRoutes);
 app.use("/api/users", userRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/payments", paymentsRouter);
+app.use("/api/notifications", notificationsRouter);
+app.use("/api", chatRouter);
+
+// Serve uploads (evidences)
+import fs from "fs";
+const uploadsDir = path.resolve(process.cwd(), "uploads");
+if (!fs.existsSync(uploadsDir)) {
+  fs.mkdirSync(uploadsDir, { recursive: true });
+}
+// Forzar cabeceras para permitir carga cross-origin de imágenes (5173 -> 3001)
+app.use(
+  "/uploads",
+  (req, res, next) => {
+    try {
+      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+      // No es estrictamente necesario para <img>, pero ayuda en algunos navegadores/entornos
+      res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+    } catch {}
+    next();
+  },
+  express.static(uploadsDir, { maxAge: "1y", immutable: true })
+);
 
 // Ruta raíz
 app.get("/", (req, res) => {
   res.send("API Project G funcionando");
 });
 
-app.listen(PORT, () => {
+// Endpoints de salud y readiness
+app.get('/health', (_req, res) => res.json({ status: 'ok' }));
+app.get('/readiness', async (_req, res) => {
+  try {
+    // Patch enums required by order flow (idempotente)
+    try {
+      await pool.query(`
+      DO $$ BEGIN
+        PERFORM 1 FROM pg_type WHERE typname = 'order_status';
+        IF FOUND THEN
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CREATED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAYMENT_PENDING';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAID_HELD';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DELIVERED_BY_SELLER';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CONFIRMED_BY_BUYER';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'RELEASED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DISPUTED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'REFUNDED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CANCELLED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'FAILED';
+        ELSE
+          CREATE TYPE order_status AS ENUM (
+            'CREATED','PAYMENT_PENDING','PAID_HELD','DELIVERED_BY_SELLER',
+            'CONFIRMED_BY_BUYER','RELEASED','DISPUTED','REFUNDED','CANCELLED','FAILED'
+          );
+        END IF;
+
+        PERFORM 1 FROM pg_type WHERE typname = 'payment_status';
+        IF FOUND THEN
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'INIT';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'AUTHORIZED';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'COMMITTED';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'FAILED';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'REVERSED';
+        ELSE
+          CREATE TYPE payment_status AS ENUM ('INIT','AUTHORIZED','COMMITTED','FAILED','REVERSED');
+        END IF;
+      END $$;`);
+      await pool.query("ALTER TABLE IF EXISTS orders   ALTER COLUMN status SET DEFAULT 'CREATED'");
+      await pool.query("ALTER TABLE IF EXISTS payments ALTER COLUMN status SET DEFAULT 'INIT'");
+    } catch (e) {
+      console.warn('Bootstrap enums falló:', e?.message || e);
+    }
+    await pool.query('SELECT 1');
+    return res.json({ db: 'ok' });
+  } catch (e) {
+    return res.status(500).json({ db: 'down' });
+  }
+});
+
+const srv = app.listen(PORT, () => {
   console.log(`Servidor backend escuchando en http://localhost:${PORT}`);
 });
+initWs(srv);
+
+// Manejo de errores al final
+app.use(errorHandler);
 
 // Bootstrap: asegurar columnas/tablas requeridas y crear super admin si falta
 (async () => {
@@ -94,6 +181,66 @@ app.listen(PORT, () => {
       CREATE INDEX IF NOT EXISTS idx_verif_user ON verification_requests(user_id);
       CREATE INDEX IF NOT EXISTS idx_verif_status ON verification_requests(status);
     `);
+
+    // order_messages table (chat por orden)
+    try {
+      const t = await pool.query(
+        "SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='id' LIMIT 1"
+      );
+      const orderIdType = (t.rows?.[0]?.data_type || '').toLowerCase();
+      let orderColType = 'uuid';
+      if (orderIdType.includes('bigint') || orderIdType.includes('integer')) orderColType = 'bigint';
+
+      const tu = await pool.query(
+        "SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='id' LIMIT 1"
+      );
+      const userIdType = (tu.rows?.[0]?.data_type || '').toLowerCase();
+      let userColType = 'uuid';
+      if (userIdType.includes('bigint') || userIdType.includes('integer')) userColType = 'bigint';
+
+      await pool.query(
+        `CREATE TABLE IF NOT EXISTS order_messages (
+          id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+          order_id ${orderColType} NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+          sender_id ${userColType} NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          body TEXT,
+          image_url TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );`
+      );
+      await pool.query('CREATE INDEX IF NOT EXISTS idx_order_messages_order ON order_messages(order_id)');
+      await pool.query('CREATE INDEX IF NOT EXISTS idx_order_messages_created ON order_messages(created_at)');
+    } catch (e) {
+      console.warn('Bootstrap order_messages falló:', e?.message || e);
+    }
+
+    // order_reads table (lecturas)
+    try {
+      const t2 = await pool.query(
+        "SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='orders' AND column_name='id' LIMIT 1"
+      );
+      const orderIdType2 = (t2.rows?.[0]?.data_type || '').toLowerCase();
+      let orderColType2 = 'uuid';
+      if (orderIdType2.includes('bigint') || orderIdType2.includes('integer')) orderColType2 = 'bigint';
+
+      const tu2 = await pool.query(
+        "SELECT data_type FROM information_schema.columns WHERE table_schema='public' AND table_name='users' AND column_name='id' LIMIT 1"
+      );
+      const userIdType2 = (tu2.rows?.[0]?.data_type || '').toLowerCase();
+      let userColType2 = 'uuid';
+      if (userIdType2.includes('bigint') || userIdType2.includes('integer')) userColType2 = 'bigint';
+
+      await pool.query(`
+        CREATE TABLE IF NOT EXISTS order_reads (
+          order_id ${orderColType2} NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
+          user_id ${userColType2} NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          last_read_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY(order_id, user_id)
+        );
+      `);
+    } catch (e) {
+      console.warn('Bootstrap order_reads falló:', e?.message || e);
+    }
 
     // Super admin bootstrap (idempotente)
     const adminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL || "soporte.projectg@gmail.com";

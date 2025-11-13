@@ -29,6 +29,10 @@ apiClient.interceptors.request.use((config) => {
   return config;
 });
 
+// Opcional: si el token es inválido/expira, limpiar sesión para forzar login
+// Nota: no limpiamos la sesión automáticamente en 401/403 para evitar
+// desconectar al usuario por errores transitorios. El manejo se hace en UI.
+
 export const login = (data) => apiClient.post("/users/login", data);
 export const register = (data) => apiClient.post("/users/register", data);
 export const getMe = () => apiClient.get("/users/me");
@@ -43,10 +47,76 @@ export const adminApproveVerification = (id) => apiClient.post(`/admin/verificat
 export const adminRejectVerification = (id) => apiClient.post(`/admin/verifications/${id}/reject`);
 export const getProducts = (params) => apiClient.get("/products", { params });
 export const getProductById = (id) => apiClient.get(`/products/${id}`);
-export const publishProduct = (data) => apiClient.post("/products", data);
+export const publishProduct = async (data) => {
+  // Enviar multipart si viene archivo o dataURL
+  const hasFile = data && (data.imageFile instanceof File);
+  const isDataUrl = data && typeof data.imageUrl === 'string' && data.imageUrl.startsWith('data:');
+  if (hasFile || isDataUrl) {
+    const form = new FormData();
+    if (data.name) form.append('name', data.name);
+    if (data.description) form.append('description', data.description);
+    if (data.category) form.append('category', data.category);
+    if (data.price != null) form.append('price', String(data.price));
+    if (data.deliveryTimeHours != null) form.append('deliveryTimeHours', String(data.deliveryTimeHours));
+    if (data.stock != null) form.append('stock', String(data.stock));
+    if (hasFile) {
+      form.append('image', data.imageFile);
+    } else if (isDataUrl) {
+      const resp = await fetch(data.imageUrl);
+      const blob = await resp.blob();
+      const file = new File([blob], 'image.' + (blob.type.split('/')[1] || 'png'), { type: blob.type });
+      form.append('image', file);
+    }
+    return apiClient.post('/products', form, { headers: { 'Content-Type': 'multipart/form-data' } });
+  }
+  return apiClient.post('/products', data);
+};
 export const updateProduct = (id, data) => apiClient.put(`/products/${id}`, data);
 export const deleteProduct = (id) => apiClient.delete(`/products/${id}`);
 // Orders
 export const listMySales = () => apiClient.get("/orders/sales");
+
+// New Orders API (escrow)
+// Preferir listing_id. Acepta también objeto producto con {listingId}
+export const createOrder = (arg) => {
+  if (typeof arg === 'object' && arg && arg.listingId) {
+    return apiClient.post('/orders', { listing_id: arg.listingId });
+  }
+  if (typeof arg === 'string') {
+    // Asumimos es un listing_id
+    return apiClient.post('/orders', { listing_id: arg });
+  }
+  // compat: si llega product_id (legacy)
+  if (typeof arg === 'number') {
+    return apiClient.post('/orders', { product_id: arg });
+  }
+  return Promise.reject(new Error('createOrder requiere listing_id o producto con listingId'));
+};
+export const listMyOrders = () => apiClient.get('/orders/mine');
+export const deliverOrder = (id, delivery_payload) => apiClient.post(`/orders/${id}/deliver`, { delivery_payload });
+export const confirmOrder = (id) => apiClient.post(`/orders/${id}/confirm`);
+export const disputeOrder = (id, payload) => apiClient.post(`/orders/${id}/dispute`, payload);
+
+// Chat
+export const listOrderMessages = (orderId) => apiClient.get(`/orders/${orderId}/messages`);
+export const sendOrderMessage = (orderId, { body, imageFile } = {}) => {
+  const form = new FormData();
+  if (body) form.append('body', body);
+  if (imageFile) form.append('image', imageFile);
+  return apiClient.post(`/orders/${orderId}/messages`, form, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+};
+
+export const markOrderRead = (orderId) => apiClient.post(`/orders/${orderId}/read`);
+
+
+// Payments (simulado)
+export const webpayInit = (order_id, headers = {}) => apiClient.post('/payments/webpay/init', { order_id }, { headers });
+export const webpayCommit = (order_id, token, success = true, headers = {}) => apiClient.post('/payments/webpay/commit', { order_id, token, success }, { headers });
+
+// Notifications
+export const listNotifications = () => apiClient.get('/notifications');
+export const markNotificationRead = (id) => apiClient.post(`/notifications/${id}/read`);
 
 export default apiClient;

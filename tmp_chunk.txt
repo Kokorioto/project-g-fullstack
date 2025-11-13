@@ -1,0 +1,113 @@
+﻿    return res.status(500).json({ message: "Error al obtener producto" });
+  }
+};
+
+export const createProduct = async (req, res) => {
+  const {
+    name,
+    description,
+    price,
+    category,
+    imageUrl,
+    deliveryTimeHours,
+    stock,
+  } = req.body;
+  const sellerId = req.user?.id;
+
+  if (!sellerId) {
+    return res.status(401).json({ message: "Usuario no autenticado" });
+  }
+
+  if (!name || !description || price === undefined || price === null) {
+    return res.status(400).json({ message: "Nombre, descripción y precio son obligatorios" });
+  }
+
+  const numericPrice = Number(price);\n  if (!Number.isFinite(numericPrice) || numericPrice <= 0 || numericPrice > 10000000) {\n    return res.status(400).json({ message: "Precio inválido" });\n  }
+
+  const numericDeliveryTime = deliveryTimeHours ? Number(deliveryTimeHours) : null;
+  const numericStock = stock ? Number(stock) : null;
+
+  const trimmedName = String(name).trim();\n  const trimmedDesc = String(description).trim();\n  if (trimmedName.length < 3 || trimmedName.length > 100) {\n    return res.status(400).json({ message: "Nombre debe tener 3 a 100 caracteres" });\n  }\n  if (trimmedDesc.length < 10 || trimmedDesc.length > 2000) {\n    return res.status(400).json({ message: "Descripción debe tener 10 a 2000 caracteres" });\n  }\n\n  const columns = [
+    "name",
+    "description",
+    "price",
+    "seller_id",
+    "status",
+  ];
+  const placeholders = ["$1", "$2", "$3", "$4", "$5"];
+  const values = [
+    trimmedName,\n    trimmedDesc,
+    numericPrice,
+    sellerId,
+    "published",
+  ];
+
+  let parameterIndex = placeholders.length + 1;
+
+  if (category) {
+    columns.push("category");
+    placeholders.push(`$${parameterIndex}`);
+    values.push(category.trim());
+    parameterIndex += 1;
+  }
+
+  if (imageUrl) {\n    columns.push("thumbnail_url");\n    placeholders.push(`${parameterIndex}`);\n    const v = String(imageUrl).trim();\n    if (!/^https?:\/\//i.test(v)) {\n      return res.status(400).json({ message: "URL de imagen inválida" });\n    }\n    values.push(v);
+    parameterIndex += 1;
+  }
+
+  if (numericDeliveryTime !== null && Number.isFinite(numericDeliveryTime)) {
+    columns.push("delivery_time_hours");
+    placeholders.push(`$${parameterIndex}`);
+    values.push(numericDeliveryTime);
+    parameterIndex += 1;
+  }
+
+  if (numericStock !== null && Number.isFinite(numericStock)) {
+    columns.push("stock");
+    placeholders.push(`$${parameterIndex}`);
+    values.push(Math.max(0, Math.floor(numericStock)));
+    parameterIndex += 1;
+  }
+
+  const query = `
+    INSERT INTO products (${columns.join(", ")})
+    VALUES (${placeholders.join(", ")})
+    RETURNING
+      id,
+      name,
+      description,
+      price,
+      COALESCE(category, 'General') AS category,
+      COALESCE(thumbnail_url, '') AS image_url,
+      COALESCE(delivery_time_hours, 0) AS delivery_time_hours,
+      COALESCE(stock, 0) AS stock,
+      status,
+      seller_id,
+      created_at
+  `;
+
+  try {
+    const { rows } = await pool.query(query, values);
+    const created = rows[0];
+    const {
+      image_url,
+      delivery_time_hours,
+      created_at,
+      seller_id,
+      status,
+      ...product
+    } = created;
+    return res.status(201).json({
+      ...product,
+      imageUrl: image_url,
+      deliveryTimeHours: delivery_time_hours,
+      createdAt: created_at,
+      sellerId: seller_id,
+      status,
+    });
+  } catch (error) {
+    console.error("Error al crear producto", error);
+    return res.status(500).json({ message: "Error al crear producto" });
+  }
+};
+

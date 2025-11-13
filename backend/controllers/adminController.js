@@ -1,6 +1,7 @@
 import bcrypt from "bcrypt";
 import { pool } from "../config/db.js";
 import { logAudit } from "../utils/audit.js";
+import { notify } from "../services/notifications.js";
 
 const sanitizeUserRow = (row) => ({
   id: row.id,
@@ -197,6 +198,50 @@ export const adminApproveVerification = async (req, res) => {
     return res.status(500).json({ message: "No se pudo aprobar" });
   }
 };
+
+// --- Disputas: resolución mínima ---
+export async function resolveDispute(req, res, next) {
+  const adminId = req.user.id;
+  const { id } = req.params;
+  const { result } = req.body || {}; // 'RESOLVED_BUYER' | 'RESOLVED_SELLER'
+  try {
+    if (!['RESOLVED_BUYER','RESOLVED_SELLER'].includes(result)) {
+      const e = new Error('Resultado inválido'); e.status=422; throw e;
+    }
+    const q = await pool.query('SELECT * FROM orders WHERE id=$1', [id]);
+    if (q.rowCount === 0) { const e = new Error('Orden no existe'); e.status=404; throw e; }
+    const o = q.rows[0];
+    if (o.status !== 'DISPUTED') { const e = new Error('La orden no está en disputa'); e.status=409; throw e; }
+
+    let nextStatus = (result === 'RESOLVED_BUYER') ? 'REFUNDED' : 'RELEASED';
+    // Transición segura: DISPUTED -> {REFUNDED|RELEASED}
+    const isAllowed = ['REFUNDED','RELEASED'].includes(nextStatus);
+    if (!isAllowed) { const e = new Error('Transición no permitida'); e.status=409; throw e; }
+
+    const upd = await pool.query('UPDATE orders SET status=$1, updated_at=now() WHERE id=$2 RETURNING *', [nextStatus, id]);
+    await logAudit(adminId, 'DISPUTE_RESOLVE', 'order', Number(id), { result });
+    // Notificar a ambas partes
+    try {
+      const { rows } = await pool.query('SELECT buyer_id, seller_id FROM orders WHERE id=$1', [id]);
+      if (rows.length) {
+        const { buyer_id, seller_id } = rows[0];
+        await notify(buyer_id, 'DISPUTE_RESOLVE', { order_id: Number(id), result, status: nextStatus });
+        await notify(seller_id, 'DISPUTE_RESOLVE', { order_id: Number(id), result, status: nextStatus });
+      }
+    } catch {}
+    return res.json(upd.rows[0]);
+  } catch (e) { next(e); }
+}
+
+export async function adminOrderMessages(req, res, next) {
+  try {
+    const { id } = req.params;
+    const q = await pool.query('SELECT 1 FROM orders WHERE id=$1', [id]);
+    if (q.rowCount === 0) return res.status(404).json({ message: 'Orden no encontrada' });
+    const { rows } = await pool.query('SELECT id, sender_id, body, image_url, created_at FROM order_messages WHERE order_id=$1 ORDER BY created_at ASC', [id]);
+    return res.json(rows);
+  } catch (e) { return res.status(500).json({ message: 'No se pudo obtener mensajes' }); }
+}
 
 export const adminRejectVerification = async (req, res) => {
   const { id } = req.params;

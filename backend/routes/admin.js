@@ -9,6 +9,8 @@ import {
   adminListVerifications,
   adminApproveVerification,
   adminRejectVerification,
+  resolveDispute,
+  adminOrderMessages,
 } from "../controllers/adminController.js";
 
 const router = express.Router();
@@ -24,5 +26,9 @@ router.get("/verifications", verifyToken, requireRole("admin", "moderator"), adm
 router.post("/verifications/:id/approve", verifyToken, requireRole("admin", "moderator"), adminApproveVerification);
 router.post("/verifications/:id/reject", verifyToken, requireRole("admin", "moderator"), adminRejectVerification);
 
-export default router;
+// Disputas
+router.post("/disputes/:id/resolve", verifyToken, requireRole("admin"), resolveDispute);
+// Evidencia: obtener mensajes del chat de una orden
+router.get("/orders/:id/messages", verifyToken, requireRole("admin", "moderator"), adminOrderMessages);
 
+export default router;

@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useParams } from "react-router-dom";
-import { deleteProduct, getProductById, updateProduct } from "../services/api";
+import { deleteProduct, getProductById, updateProduct, createOrder, webpayInit } from "../services/api";
+import { useNavigate } from "react-router-dom";
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
 
@@ -15,6 +16,7 @@ export default function ProductDetail() {
   const [product, setProduct] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
+  const navigate = useNavigate();
 
   useEffect(() => {
     let mounted = true;
@@ -68,7 +70,12 @@ export default function ProductDetail() {
     );
   }
 
-  const imageUrl = product.imageUrl || "https://source.unsplash.com/featured/800x600?gaming";
+  let imageUrl = product.imageUrl || "";
+  try {
+    const base = new URL((import.meta.env.VITE_API_URL || 'http://localhost:3001/api')).origin;
+    if (imageUrl && imageUrl.startsWith('/uploads')) imageUrl = base + imageUrl;
+  } catch {}
+  if (!imageUrl) imageUrl = "https://source.unsplash.com/featured/800x600?gaming";
 
   return (
     <div className="container mx-auto px-4 py-8">
@@ -119,13 +126,48 @@ export default function ProductDetail() {
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-700"
-              onClick={() => addToCart(product)}
-            >
-              Agregar al carrito
-            </button>
+            <div className="flex gap-2">
+              <button
+                type="button"
+                className="bg-slate-900 text-white px-4 py-2 rounded-lg hover:bg-slate-800"
+                onClick={() => addToCart(product)}
+              >
+                Agregar al carrito
+              </button>
+              <button
+                type="button"
+                className="bg-white border px-4 py-2 rounded-lg hover:bg-slate-50"
+                onClick={async () => {
+                  try {
+                    const listingId = product.listingId;
+                    if (!listingId) throw new Error('listingId no disponible');
+                    const { data: order } = await createOrder(listingId);
+                    navigate(`/orden/${order.id}`);
+                  } catch (e) {
+                    alert('No se pudo crear la orden para chatear');
+                  }
+                }}
+              >
+                Contactar vendedor
+              </button>
+              <button
+                type="button"
+                className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
+                onClick={async () => {
+                  try {
+                    const listingId = product.listingId;
+                    if (!listingId) throw new Error('listingId no disponible');
+                    const { data: order } = await createOrder(listingId);
+                    const { data: init } = await webpayInit(order.id, { 'Idempotency-Key': `pd-${Date.now()}` });
+                    navigate(`/pago?order_id=${order.id}&token=${encodeURIComponent(init.token)}`);
+                  } catch (e) {
+                    alert('No se pudo iniciar la compra');
+                  }
+                }}
+              >
+                Comprar ahora
+              </button>
+            </div>
           )}
         </div>
       </div>

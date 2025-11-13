@@ -37,7 +37,7 @@ CREATE TABLE IF NOT EXISTS users (
 CREATE TABLE IF NOT EXISTS sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  refresh_token TEXT NOT NULL,|
+  refresh_token TEXT NOT NULL,
   user_agent TEXT,
   ip INET,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),

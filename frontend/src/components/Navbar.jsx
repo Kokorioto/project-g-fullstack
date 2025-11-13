@@ -36,6 +36,15 @@ export default function Navbar() {
               <NavLink to="/dashboard" className={linkStyle}>
                 Dashboard
               </NavLink>
+              <NavLink to="/compras" className={linkStyle}>
+                Mis compras
+              </NavLink>
+              <NavLink to="/ventas" className={linkStyle}>
+                Mis ventas
+              </NavLink>
+              <NavLink to="/notificaciones" className={linkStyle}>
+                Notificaciones
+              </NavLink>
               {user && (user.role === "admin" || user.isSuperadmin) && (
                 <NavLink to="/admin" className={linkStyle}>
                   Admin
@@ -48,6 +57,12 @@ export default function Navbar() {
           </div>
 
           <div className="flex items-center gap-3">
+            {user && (
+              <div className="hidden sm:flex items-center text-sm text-slate-200 mr-2">
+                <span className="opacity-70 mr-1">Hola,</span>
+                <span className="font-semibold">{user.nombre || user.username || user.email}</span>
+              </div>
+            )}
             <button
               type="button"
               onClick={() => setOpenCart(true)}
@@ -103,6 +118,15 @@ export default function Navbar() {
             </NavLink>
             <NavLink to="/dashboard" className={linkStyle}>
               Dashboard
+            </NavLink>
+            <NavLink to="/compras" className={linkStyle}>
+              Mis compras
+            </NavLink>
+            <NavLink to="/ventas" className={linkStyle}>
+              Mis ventas
+            </NavLink>
+            <NavLink to="/notificaciones" className={linkStyle}>
+              Notificaciones
             </NavLink>
             {user && (user.role === "admin" || user.isSuperadmin) && (
               <NavLink to="/admin" className={linkStyle}>

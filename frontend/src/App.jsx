@@ -12,7 +12,12 @@ import Carrito from './pages/Carrito';
 import Perfil from './pages/Perfil.jsx';
 import AdminPanel from './pages/AdminPanel';
 import Soporte from './pages/Soporte';
+import PaymentStatus from './pages/PaymentStatus.jsx';
+import Notifications from './pages/Notifications.jsx';
+import OrdersMine from './pages/OrdersMine.jsx';
+import OrdersSales from './pages/OrdersSales.jsx';
 import React from 'react';
+import OrderDetail from './pages/OrderDetail.jsx';
 
 export default function App() {
   const { user } = useAuth();
@@ -26,9 +31,14 @@ export default function App() {
         <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/login" />} />
         <Route path="/publicar" element={user ? <PublicarProducto /> : <Navigate to="/login" />} />
         <Route path="/productos/:id" element={<ProductDetail />} />
+        <Route path="/orden/:id" element={user ? <OrderDetail /> : <Navigate to="/login" />} />
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/carrito" element={<Carrito />} />
         <Route path="/perfil" element={user ? <Perfil /> : <Navigate to="/login" />} />
+        <Route path="/pago" element={user ? <PaymentStatus /> : <Navigate to="/login" />} />
+        <Route path="/notificaciones" element={user ? <Notifications /> : <Navigate to="/login" />} />
+        <Route path="/compras" element={user ? <OrdersMine /> : <Navigate to="/login" />} />
+        <Route path="/ventas" element={user ? <OrdersSales /> : <Navigate to="/login" />} />
         <Route path="/admin" element={user && (user.role === 'admin' || user.isSuperadmin) ? <AdminPanel /> : <Navigate to="/" />} />
         <Route path="/soporte" element={<Soporte />} />
         <Route path="*" element={<Navigate to="/" />} />

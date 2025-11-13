@@ -1,148 +1,153 @@
 import { pool } from "../config/db.js";
 import { logAudit } from "../utils/audit.js";
+import { canTransition } from "../services/orderState.js";
+import { notify } from "../services/notifications.js";
 
-export const createOrder = async (req, res) => {
-  const buyerId = req.user?.id;
-  const { productId, quantity = 1 } = req.body || {};
-
-  if (!buyerId) {
-    return res.status(401).json({ message: "Usuario no autenticado" });
-  }
-  if (!productId || !Number.isFinite(Number(quantity)) || Number(quantity) <= 0) {
-    return res.status(400).json({ message: "Producto o cantidad inválida" });
-  }
-
+/**
+ * POST /orders
+ * body: { product_id }
+ * buyer = req.user.id  (asume middleware auth)
+ */
+export async function createOrder(req, res, next) {
   try {
-    const { rows: products } = await pool.query(
-      "SELECT id, price, name FROM products WHERE id = $1",
-      [productId]
-    );
-    if (products.length === 0) {
-      return res.status(404).json({ message: "Producto no encontrado" });
-    }
+    const buyerId = req.user.id;
+    const { listing_id, product_id } = req.body || {};
+    const id = listing_id || product_id;
+    if (!id) { const e = new Error('listing_id es requerido'); e.status=422; throw e; }
 
-    const unitPrice = Number(products[0].price);
-    const q = Number(quantity);
+    const p = await pool.query('SELECT id, seller_id, price_clp FROM listings WHERE id=$1', [id]);
+    if (p.rowCount === 0) { const e = new Error('Publicación no existe'); e.status=404; throw e; }
+    const { seller_id, price_clp } = p.rows[0];
+    if (String(seller_id) === String(buyerId)) { const e = new Error('No puedes comprar tu propia publicación'); e.status=400; throw e; }
 
-    const { rows } = await pool.query(
-      `INSERT INTO orders_simple (buyer_id, product_id, quantity, unit_price_clp, status)
-       VALUES ($1, $2, $3, $4, 'pending')
-       RETURNING id, buyer_id, product_id, quantity, unit_price_clp, status, created_at`,
-      [buyerId, productId, q, unitPrice]
+    const ins = await pool.query(
+      `INSERT INTO orders(listing_id, buyer_id, seller_id, unit_price_clp, quantity, status)
+       VALUES ($1,$2,$3,$4,1,'CREATED') RETURNING *`,
+      [id, buyerId, seller_id, Number(price_clp)]
     );
 
-    const created = rows[0];
-    await logAudit(buyerId, "create_order", "orders_simple", created.id, { productId, quantity: q, unitPrice });
-    return res.status(201).json(created);
-  } catch (error) {
-    console.error("Error al crear orden", error);
-    return res.status(500).json({ message: "No se pudo crear la orden" });
-  }
-};
+    await logAudit(buyerId, 'ORDER_CREATE', 'order', ins.rows[0].id, { unit_price_clp: Number(price_clp) });
+    try { await notify(seller_id, 'ORDER_CREATE', { order_id: ins.rows[0].id, listing_id: id, unit_price_clp: Number(price_clp) }); } catch {}
+    return res.status(201).json(ins.rows[0]);
+  } catch (err) { next(err); }
+}
 
-export const payOrder = async (req, res) => {
-  const buyerId = req.user?.id;
+/**
+ * POST /orders/:id/deliver
+ * seller-only: attach delivery_payload {text|license|url}
+ */
+export async function deliverOrder(req, res, next) {
+  const sellerId = req.user.id;
   const { id } = req.params;
-  if (!buyerId) return res.status(401).json({ message: "Usuario no autenticado" });
+  const { delivery_payload } = req.body || {};
   try {
-    // Verificar que la orden sea del comprador
-    const { rows: found } = await pool.query(
-      `SELECT id, status FROM orders_simple WHERE id = $1 AND buyer_id = $2`,
-      [id, buyerId]
-    );
-    if (found.length === 0) return res.status(404).json({ message: "Orden no encontrada" });
-    if (found[0].status !== "pending") return res.status(400).json({ message: "La orden ya fue procesada" });
+    const q = await pool.query('SELECT * FROM orders WHERE id=$1', [id]);
+    if (q.rowCount === 0) { const e = new Error('Orden no existe'); e.status=404; throw e; }
+    const o = q.rows[0];
+    if (String(o.seller_id) !== String(sellerId)) { const e = new Error('No autorizado'); e.status=403; throw e; }
 
-    // Simular pasarela: aprobar siempre en modo demo
-    await pool.query(`UPDATE orders_simple SET status = 'paid' WHERE id = $1`, [id]);
-    await logAudit(buyerId, "pay_order_demo", "orders_simple", id, { provider: "demo", result: "approved" });
-    return res.json({ ok: true, status: "paid", provider: "demo" });
-  } catch (e) {
-    console.error("Error en pago demo", e);
-    return res.status(500).json({ message: "No se pudo procesar el pago" });
-  }
+    if (!canTransition(o.status, 'DELIVERED_BY_SELLER')) { const e = new Error(`No se puede entregar en estado ${o.status}`); e.status=409; throw e; }
+
+    const upd = await pool.query(
+      `UPDATE orders
+       SET status='DELIVERED_BY_SELLER', updated_at=now()
+       WHERE id=$1 RETURNING *`,
+      [id]
+    );
+    await logAudit(sellerId, 'ORDER_DELIVER', 'order', Number(id), { delivery_payload });
+    // Notificar al comprador
+    try { await notify(o.buyer_id, 'ORDER_DELIVER', { order_id: Number(id) }); } catch {}
+    return res.json(upd.rows[0]);
+  } catch (err) { next(err); }
+}
+
+/**
+ * POST /orders/:id/confirm
+ * buyer-only: confirm reception → RELEASE eligibility
+ */
+export async function confirmOrder(req, res, next) {
+  const buyerId = req.user.id;
+  const { id } = req.params;
+  try {
+    const q = await pool.query('SELECT * FROM orders WHERE id=$1', [id]);
+    if (q.rowCount === 0) { const e = new Error('Orden no existe'); e.status=404; throw e; }
+    const o = q.rows[0];
+    if (String(o.buyer_id) !== String(buyerId)) { const e = new Error('No autorizado'); e.status=403; throw e; }
+
+    if (!canTransition(o.status, 'CONFIRMED_BY_BUYER')) { const e = new Error(`No se puede confirmar en estado ${o.status}`); e.status=409; throw e; }
+
+    const upd = await pool.query(
+      `UPDATE orders
+       SET status='CONFIRMED_BY_BUYER', updated_at=now()
+       WHERE id=$1 RETURNING *`,
+      [id]
+    );
+    await logAudit(buyerId, 'ORDER_CONFIRM', 'order', Number(id), null);
+    // Notificar al vendedor
+    try { await notify(o.seller_id, 'ORDER_CONFIRM', { order_id: Number(id) }); } catch {}
+    return res.json(upd.rows[0]);
+  } catch (err) { next(err); }
+}
+
+/**
+ * POST /orders/:id/dispute
+ * buyer-only: abre disputa (adjunta reason + evidencia URL opcional)
+ */
+export async function openDispute(req, res, next) {
+  const buyerId = req.user.id;
+  const { id } = req.params;
+  const { reason, evidence_url } = req.body || {};
+  try {
+    const q = await pool.query('SELECT * FROM orders WHERE id=$1', [id]);
+    if (q.rowCount === 0) { const e = new Error('Orden no existe'); e.status=404; throw e; }
+    const o = q.rows[0];
+    if (String(o.buyer_id) !== String(buyerId)) { const e = new Error('No autorizado'); e.status=403; throw e; }
+
+    if (!canTransition(o.status, 'DISPUTED')) { const e = new Error(`No se puede disputar en estado ${o.status}`); e.status=409; throw e; }
+
+    const payload = { reason: reason || 'sin_detalle', evidence_url: evidence_url || null };
+    const upd = await pool.query(
+      `UPDATE orders SET status='DISPUTED', updated_at=now() WHERE id=$1 RETURNING *`,
+      [id]
+    );
+    await logAudit(buyerId, 'ORDER_DISPUTE', 'order', Number(id), payload);
+    // Notificar al vendedor
+    try { await notify(o.seller_id, 'ORDER_DISPUTE', { order_id: Number(id), reason: payload.reason }); } catch {}
+    return res.json(upd.rows[0]);
+  } catch (err) { next(err); }
+}
+
+export async function listMyOrders(req, res, next) {
+  try {
+    const r = await pool.query('SELECT * FROM orders WHERE buyer_id=$1 ORDER BY id DESC LIMIT 100', [req.user.id]);
+    res.json(r.rows);
+  } catch (e) { next(e); }
+}
+
+export async function listMySales(req, res, next) {
+  try {
+    const r = await pool.query('SELECT * FROM orders WHERE seller_id=$1 ORDER BY id DESC LIMIT 100', [req.user.id]);
+    res.json(r.rows);
+  } catch (e) { next(e); }
+}
+
+export default {
+  createOrder, deliverOrder, confirmOrder, openDispute,
+  listMyOrders, listMySales
 };
 
-export const listMyOrders = async (req, res) => {
-  const buyerId = req.user?.id;
-  if (!buyerId) {
-    return res.status(401).json({ message: "Usuario no autenticado" });
-  }
-  try {
-    const { rows } = await pool.query(
-      `SELECT o.id, o.quantity, o.unit_price_clp, o.status, o.created_at,
-              p.id as product_id, p.name, p.price, COALESCE(p.thumbnail_url, p.image_url, '') as image_url
-       FROM orders_simple o
-       JOIN products p ON p.id = o.product_id
-       WHERE o.buyer_id = $1
-       ORDER BY o.created_at DESC`,
-      [buyerId]
-    );
-    return res.json(rows);
-  } catch (error) {
-    console.error("Error al listar órdenes", error);
-    return res.status(500).json({ message: "No se pudieron listar las órdenes" });
-  }
-};
+/*
+# PRUEBAS MANUALES (ejemplo con httpie o curl)
 
-export const listMySales = async (req, res) => {
-  const sellerId = req.user?.id;
-  if (!sellerId) {
-    return res.status(401).json({ message: "Usuario no autenticado" });
-  }
-  try {
-    const { rows } = await pool.query(
-      `SELECT 
-         o.id,
-         o.quantity,
-         o.unit_price_clp,
-         (o.unit_price_clp * o.quantity) AS total_clp,
-         o.status,
-         o.created_at,
-         p.id AS product_id,
-         p.name AS product_name,
-         COALESCE(p.thumbnail_url, p.image_url, '') AS image_url,
-         u.id AS buyer_id,
-         COALESCE(u.nombre, u.username, u.email) AS buyer_name,
-         u.email AS buyer_email
-       FROM orders_simple o
-       JOIN products p ON p.id = o.product_id
-       JOIN users u ON u.id = o.buyer_id
-       WHERE p.seller_id = $1
-       ORDER BY o.created_at DESC`,
-      [sellerId]
-    );
+# Crear orden (comprador)
+# http POST :3001/api/orders Authorization:"Bearer <jwt>" product_id:=123
 
-    const mask = (email) => {
-      if (!email || typeof email !== 'string') return '';
-      const [local, domain] = email.split('@');
-      if (!domain) return email;
-      const visible = local.slice(0, 2);
-      return `${visible}***@${domain}`;
-    };
+# Entregar (vendedor)
+# http POST :3001/api/orders/1/deliver Authorization:"Bearer <jwt_vendedor>" delivery_payload:='{"license":"XXXX-YYYY"}'
 
-    const data = rows.map((r) => ({
-      id: r.id,
-      quantity: r.quantity,
-      unit_price_clp: r.unit_price_clp,
-      total_clp: r.total_clp,
-      status: r.status,
-      created_at: r.created_at,
-      product: {
-        id: r.product_id,
-        name: r.product_name,
-        image_url: r.image_url,
-      },
-      buyer: {
-        id: r.buyer_id,
-        name: r.buyer_name,
-        email_masked: mask(r.buyer_email),
-      },
-    }));
+# Confirmar (comprador)
+# http POST :3001/api/orders/1/confirm Authorization:"Bearer <jwt>"
 
-    return res.json(data);
-  } catch (error) {
-    console.error("Error al listar ventas", error);
-    return res.status(500).json({ message: "No se pudieron listar las ventas" });
-  }
-};
+# Disputar (comprador)
+# http POST :3001/api/orders/1/dispute Authorization:"Bearer <jwt>" reason="No funciona" evidence_url="https://..."
+*/

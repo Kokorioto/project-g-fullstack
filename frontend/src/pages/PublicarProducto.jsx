@@ -37,6 +37,7 @@ export default function PublicarProducto() {
   });
   const [imagePreview, setImagePreview] = useState(null);
   const [imageData, setImageData] = useState(null);
+  const [imageFile, setImageFile] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [error, setError] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
@@ -51,6 +52,7 @@ export default function PublicarProducto() {
     if (!file) {
       setImagePreview(null);
       setImageData(null);
+      setImageFile(null);
       return;
     }
 
@@ -63,6 +65,7 @@ export default function PublicarProducto() {
       const dataUrl = await readFileAsDataUrl(file);
       setImagePreview(URL.createObjectURL(file));
       setImageData(dataUrl);
+      setImageFile(file);
     } catch (fileError) {
       console.error("No pudimos leer la imagen", fileError);
       setError("No pudimos procesar la imagen seleccionada");
@@ -105,7 +108,7 @@ export default function PublicarProducto() {
         stock: formState.stock ? Number(formState.stock) : undefined,
       };
 
-      const product = await publishProduct(payload);
+      const product = await publishProduct({ ...payload, imageFile });
       setSuccessMessage("Producto publicado y en revisión de seguridad");
       addToast("Producto publicado", "success");
       setFormState({
