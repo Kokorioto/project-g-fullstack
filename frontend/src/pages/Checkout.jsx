@@ -2,15 +2,22 @@ import React, { useMemo, useState } from "react";
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
-import { createOrder as createOrderApi, webpayInit } from "../services/api";
-import { useNavigate } from "react-router-dom";
+import { createOrder as createOrderApi, createWebpayTransaction } from "../services/api";
+import { redirectToWebpay } from "../utils/webpay";
 
 export default function Checkout() {
   const { cartItems } = useShop();
   const { isAuthenticated } = useAuth();
   const { addToast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const navigate = useNavigate();
+  const resolveAmount = (order) => {
+    if (!order) return 0;
+    if (order.total_clp != null) return Math.round(Number(order.total_clp));
+    if (order.amount_clp != null) return Math.round(Number(order.amount_clp));
+    const unit = Number(order.unit_price_clp || order.price_clp || 0);
+    const qty = Number(order.quantity || 1);
+    return Math.round(unit * qty);
+  };
 
   const total = useMemo(
     () => cartItems.reduce((sum, item) => sum + Number(item.price || 0), 0),
@@ -33,9 +40,15 @@ export default function Checkout() {
       const listingId = item.listingId || item.listing_id;
       if (!listingId) throw new Error('El producto no tiene listingId');
       const { data: order } = await createOrderApi(listingId);
-      const { data: init } = await webpayInit(order.id, { 'Idempotency-Key': `ck-${Date.now()}` });
-      // Redirigir a pantalla de pago con token simulado
-      navigate(`/pago?order_id=${order.id}&token=${encodeURIComponent(init.token)}`);
+      const amount = resolveAmount(order);
+      const buyOrder = `PG-${order.id}-${Date.now()}`;
+      const sessionId = `${order.id}-${Date.now()}`;
+      const headers = { 'Idempotency-Key': `ck-${Date.now()}` };
+      const { data: tx } = await createWebpayTransaction(
+        { order_id: order.id, amount, buyOrder, sessionId },
+        headers
+      );
+      redirectToWebpay(tx.url, tx.token);
     } catch (e) {
       addToast("No pudimos crear la orden", "error");
     } finally {

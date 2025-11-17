@@ -16,6 +16,34 @@ const pool = new Pool({
   ssl: shouldUseSSL() ? { rejectUnauthorized: false } : false,
 });
 
+const buildSearchPath = () => {
+  const raw = process.env.DB_SEARCH_PATH || process.env.DB_SCHEMA || "";
+  const defaults = raw ? raw.split(",") : ["public", "\"Tablas\""];
+  const sanitised = defaults
+    .map((schema) => schema.trim())
+    .filter(Boolean)
+    .map((schema) => {
+      const withoutQuotes = schema.replace(/^"(.*)"$/, "$1");
+      const simple = /^[a-z_][a-z0-9_]*$/i.test(withoutQuotes);
+      if (simple && withoutQuotes === withoutQuotes.toLowerCase()) {
+        return withoutQuotes;
+      }
+      return `"${withoutQuotes.replace(/"/g, '""')}"`;
+    });
+  return Array.from(new Set(sanitised)).join(", ");
+};
+
+const searchPath = buildSearchPath();
+
+pool.on("connect", (client) => {
+  if (!searchPath) return;
+  client
+    .query(`SET search_path TO ${searchPath}`)
+    .catch((err) =>
+      console.warn("No se pudo establecer search_path:", err?.message || err)
+    );
+});
+
 const connectDB = async () => {
   try {
     const client = await pool.connect();

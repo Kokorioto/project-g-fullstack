@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useLocation } from "react-router-dom";
 import { useParams } from "react-router-dom";
-import { deleteProduct, getProductById, updateProduct, createOrder, webpayInit } from "../services/api";
+import { deleteProduct, getProductById, updateProduct, createOrder, createWebpayTransaction } from "../services/api";
 import { useNavigate } from "react-router-dom";
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
+import { redirectToWebpay } from "../utils/webpay";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -17,6 +18,14 @@ export default function ProductDetail() {
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
   const navigate = useNavigate();
+  const resolveOrderAmount = (orderData) => {
+    if (!orderData) return Number(product?.price || 0);
+    if (orderData.total_clp != null) return Math.round(Number(orderData.total_clp));
+    if (orderData.amount_clp != null) return Math.round(Number(orderData.amount_clp));
+    const unit = Number(orderData.unit_price_clp ?? product?.price ?? 0);
+    const qty = Number(orderData.quantity ?? 1);
+    return Math.round(unit * qty);
+  };
 
   useEffect(() => {
     let mounted = true;
@@ -158,8 +167,15 @@ export default function ProductDetail() {
                     const listingId = product.listingId;
                     if (!listingId) throw new Error('listingId no disponible');
                     const { data: order } = await createOrder(listingId);
-                    const { data: init } = await webpayInit(order.id, { 'Idempotency-Key': `pd-${Date.now()}` });
-                    navigate(`/pago?order_id=${order.id}&token=${encodeURIComponent(init.token)}`);
+                    const amount = resolveOrderAmount(order);
+                    const buyOrder = `PG-${order.id}-${Date.now()}`;
+                    const sessionId = `${order.id}-${Date.now()}`;
+                    const headers = { 'Idempotency-Key': `pd-${Date.now()}` };
+                    const { data: tx } = await createWebpayTransaction(
+                      { order_id: order.id, amount, buyOrder, sessionId },
+                      headers
+                    );
+                    redirectToWebpay(tx.url, tx.token);
                   } catch (e) {
                     alert('No se pudo iniciar la compra');
                   }

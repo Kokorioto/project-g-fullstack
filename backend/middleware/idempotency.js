@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import { pool } from '../config/db.js';
 
+const PG_RELATION_MISSING = '42P01';
+
+function isMissingRelation(err) {
+  return err?.code === PG_RELATION_MISSING;
+}
+
 // Requiere header "Idempotency-Key" en POST (cliente)
 export async function idempotency(req, res, next) {
   if (req.method !== 'POST') return next();
@@ -22,7 +28,13 @@ export async function idempotency(req, res, next) {
     );
     req._idemKey = key;
     return next();
-  } catch (e) { return next(e); }
+  } catch (e) {
+    if (isMissingRelation(e)) {
+      console.warn('Idempotency saltada: tabla idempotency_keys no existe');
+      return next();
+    }
+    return next(e);
+  }
 }
 
 // Helper para guardar hash del resultado al final
@@ -35,6 +47,10 @@ export async function finalizeIdempotency(key, endpoint, payload) {
       [hash, key, endpoint]
     );
   } catch (e) {
+    if (isMissingRelation(e)) {
+      console.warn('Idempotency finalize ignorado: tabla idempotency_keys no existe');
+      return;
+    }
     // eslint-disable-next-line no-console
     console.error('idem_finalize_error', e.message);
   }

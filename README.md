@@ -35,7 +35,7 @@ Backend (`backend/.env`):
 En Docker, `docker-compose.yml` sobreescribe `DATABASE_URL` a `postgres://projectg:projectg@db:5432/projectg` para usar el hostname interno `db`.
 
 Frontend (`frontend/.env` opcional):
-- `VITE_API_URL=http://localhost:3001/api` (por defecto ya usa este valor)
+- `VITE_API_URL=http://localhost:3001/api` (si no lo defines, el frontend detecta protocolo/host actual y asume el backend en el puerto 3001; especifica un dominio/IP explícito si accedes desde otra red o dispositivo).
 
 ## API (Resumen)
 Base: `http://localhost:3001/api`

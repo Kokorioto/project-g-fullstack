@@ -1,8 +1,9 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
-import { listMyOrders, listMySales, confirmOrder, disputeOrder, deliverOrder, webpayInit, listOrderMessages, sendOrderMessage, markOrderRead } from '../services/api';
+import { useParams } from 'react-router-dom';
+import { listMyOrders, listMySales, confirmOrder, disputeOrder, deliverOrder, createWebpayTransaction, listOrderMessages, sendOrderMessage, markOrderRead } from '../services/api';
 import apiClient from '../services/api';
 import { useAuth } from '../context/AuthContext';
+import { redirectToWebpay } from '../utils/webpay';
 
 export default function OrderDetail() {
   const { id } = useParams();
@@ -11,8 +12,15 @@ export default function OrderDetail() {
   const [messages, setMessages] = useState([]);
   const [msgText, setMsgText] = useState('');
   const [msgFile, setMsgFile] = useState(null);
-  const navigate = useNavigate();
   const { user } = useAuth();
+  const resolveAmount = () => {
+    if (!order) return 0;
+    if (order.total_clp != null) return Math.round(Number(order.total_clp));
+    if (order.amount_clp != null) return Math.round(Number(order.amount_clp));
+    const unit = Number(order.unit_price_clp || order.price_clp || 0);
+    const qty = Number(order.quantity || 1);
+    return Math.round(unit * qty);
+  };
 
   const load = async () => {
     setLoading(true);
@@ -70,8 +78,19 @@ export default function OrderDetail() {
   }, [id]);
 
   const pay = async () => {
-    const { data } = await webpayInit(order.id, { 'Idempotency-Key': `od-${Date.now()}` });
-    navigate(`/pago?order_id=${order.id}&token=${encodeURIComponent(data.token)}`);
+    try {
+      const amount = resolveAmount();
+      const buyOrder = `PG-${order.id}-${Date.now()}`;
+      const sessionId = `${order.id}-${Date.now()}`;
+      const headers = { 'Idempotency-Key': `od-${Date.now()}` };
+      const { data } = await createWebpayTransaction(
+        { order_id: order.id, amount, buyOrder, sessionId },
+        headers
+      );
+      redirectToWebpay(data.url, data.token);
+    } catch (error) {
+      alert('No se pudo iniciar el pago');
+    }
   };
   const confirm = async () => { await confirmOrder(order.id); await load(); };
   const dispute = async () => { const reason = window.prompt('Motivo de disputa:', 'sin_detalle') || 'sin_detalle'; await disputeOrder(order.id, { reason }); await load(); };

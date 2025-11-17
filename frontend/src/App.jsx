@@ -12,7 +12,7 @@ import Carrito from './pages/Carrito';
 import Perfil from './pages/Perfil.jsx';
 import AdminPanel from './pages/AdminPanel';
 import Soporte from './pages/Soporte';
-import PaymentStatus from './pages/PaymentStatus.jsx';
+import PaymentResult from './pages/PaymentResult.jsx';
 import Notifications from './pages/Notifications.jsx';
 import OrdersMine from './pages/OrdersMine.jsx';
 import OrdersSales from './pages/OrdersSales.jsx';
@@ -35,7 +35,8 @@ export default function App() {
         <Route path="/checkout" element={<Checkout />} />
         <Route path="/carrito" element={<Carrito />} />
         <Route path="/perfil" element={user ? <Perfil /> : <Navigate to="/login" />} />
-        <Route path="/pago" element={user ? <PaymentStatus /> : <Navigate to="/login" />} />
+        <Route path="/pago" element={<PaymentResult />} />
+        <Route path="/payment-result" element={<PaymentResult />} />
         <Route path="/notificaciones" element={user ? <Notifications /> : <Navigate to="/login" />} />
         <Route path="/compras" element={user ? <OrdersMine /> : <Navigate to="/login" />} />
         <Route path="/ventas" element={user ? <OrdersSales /> : <Navigate to="/login" />} />

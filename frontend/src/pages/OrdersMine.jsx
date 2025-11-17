@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import { listMyOrders, webpayInit, confirmOrder, disputeOrder } from '../services/api';
+import { listMyOrders, createWebpayTransaction, confirmOrder, disputeOrder } from '../services/api';
 import { useNavigate } from 'react-router-dom';
+import { redirectToWebpay } from '../utils/webpay';
 
 export default function OrdersMine() {
   const [items, setItems] = useState([]);
@@ -17,9 +18,30 @@ export default function OrdersMine() {
 
   useEffect(() => { load(); }, []);
 
+  const resolveAmount = (order) => {
+    if (!order) return 0;
+    if (order.total_clp != null) return Math.round(Number(order.total_clp));
+    if (order.amount_clp != null) return Math.round(Number(order.amount_clp));
+    const unit = Number(order.unit_price_clp || order.price_clp || 0);
+    const qty = Number(order.quantity || 1);
+    return Math.round(unit * qty);
+  };
+
   const startPayment = async (id) => {
-    const { data } = await webpayInit(id, { 'Idempotency-Key': `mi-${Date.now()}` });
-    navigate(`/pago?order_id=${id}&token=${encodeURIComponent(data.token)}`);
+    try {
+      const order = items.find((o) => String(o.id) === String(id));
+      const amount = resolveAmount(order);
+      const buyOrder = `PG-${id}-${Date.now()}`;
+      const sessionId = `${id}-${Date.now()}`;
+      const headers = { 'Idempotency-Key': `mi-${Date.now()}` };
+      const { data } = await createWebpayTransaction(
+        { order_id: id, amount, buyOrder, sessionId },
+        headers
+      );
+      redirectToWebpay(data.url, data.token);
+    } catch (error) {
+      alert('No se pudo iniciar el pago');
+    }
   };
 
   const confirm = async (id) => { await confirmOrder(id); await load(); };

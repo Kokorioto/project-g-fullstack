@@ -1,15 +1,33 @@
 import express from 'express';
-import { rateLimit } from '../middleware/rateLimit.js';
-import { idempotency } from '../middleware/idempotency.js';
-import { verifyToken } from '../middlewares/authMiddleware.js';
-import { webpayInit, webpayCommit } from '../controllers/paymentController.js';
+import { rateLimit } from "../middleware/rateLimit.js";
+import { idempotency } from "../middleware/idempotency.js";
+import { verifyToken } from "../middlewares/authMiddleware.js";
+import {
+  createTransaction,
+  commitTransaction,
+} from "../controllers/paymentController.js";
 
 const router = express.Router();
 
-router.use(verifyToken);
+router.post(
+  "/webpay/create",
+  verifyToken,
+  rateLimit({ windowMs: 60_000, max: 10 }),
+  idempotency,
+  createTransaction
+);
 
-router.post('/webpay/init', rateLimit({ windowMs: 60_000, max: 10 }), idempotency, webpayInit);
-router.post('/webpay/commit', rateLimit({ windowMs: 60_000, max: 20 }), idempotency, webpayCommit);
+router.post(
+  "/webpay/commit",
+  rateLimit({ windowMs: 60_000, max: 60 }),
+  commitTransaction
+);
+
+router.get(
+  "/webpay/commit",
+  rateLimit({ windowMs: 60_000, max: 120 }),
+  commitTransaction
+);
 
 export default router;
 
@@ -19,7 +37,7 @@ export default router;
 # app.use('/api/payments', paymentsRouter);
 
 # Pruebas:
-# http POST :3001/api/payments/webpay/init Authorization:"Bearer <jwt_buyer>" order_id:=1 Idempotency-Key:abc-123
-# http POST :3001/api/payments/webpay/commit Authorization:"Bearer <jwt_buyer>" token="TBK_SIM_XXXX" order_id:=1 success:=true
+# http POST :3001/api/payments/webpay/create Authorization:"Bearer <jwt_buyer>" order_id:=1 Idempotency-Key:abc-123
+# Webpay llamar� a /api/payments/webpay/commit (sin autenticaci�n) con token_ws
 */
 

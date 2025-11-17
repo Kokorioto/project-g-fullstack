@@ -24,25 +24,135 @@ const PORT = process.env.PORT || 5000;
 // Conectar a la base de datos
 connectDB();
 
+async function ensureSuperAdmin() {
+  const adminEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || "soporte.projectg@gmail.com").trim().toLowerCase();
+  const adminName = (process.env.BOOTSTRAP_ADMIN_NAME || "AdminPG").trim();
+  const adminPassword = (process.env.BOOTSTRAP_ADMIN_PASSWORD || "").trim();
+  if (!adminPassword) {
+    console.warn("Bootstrap superadmin omitido: BOOTSTRAP_ADMIN_PASSWORD no definido");
+    return;
+  }
+  const usernameBase =
+    adminName.replace(/[^a-zA-Z0-9]/g, "").toLowerCase().slice(0, 16) ||
+    adminEmail.split("@")[0];
+  const bcrypt = await import("bcrypt");
+  const hash = await bcrypt.default.hash(adminPassword, 10);
+
+  const { rows } = await pool.query("SELECT id FROM users WHERE lower(email) = lower($1) LIMIT 1", [
+    adminEmail,
+  ]);
+  if (rows.length) {
+    await pool.query(
+      `UPDATE users
+         SET email = $1,
+             nombre = $2,
+             username = COALESCE(NULLIF(username, ''), $3),
+             role = 'admin',
+             is_verified = TRUE,
+             status = 'active',
+             is_superadmin = TRUE,
+             password_hash = $4
+       WHERE id = $5`,
+      [adminEmail, adminName, usernameBase, hash, rows[0].id]
+    );
+    console.log("Bootstrap: superadmin actualizado");
+  } else {
+    await pool.query(
+      `INSERT INTO users (email, password_hash, username, nombre, role, is_verified, status, is_superadmin)
+       VALUES ($1, $2, $3, $4, 'admin', TRUE, 'active', TRUE)`,
+      [adminEmail, hash, usernameBase, adminName]
+    );
+    console.log("Bootstrap: superadmin creado");
+  }
+}
+
+async function ensureOrderEnumValues() {
+  try {
+    await pool.query(`
+      DO $$ BEGIN
+        PERFORM 1 FROM pg_type WHERE typname = 'order_status';
+        IF FOUND THEN
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CREATED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAYMENT_PENDING';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAID_HELD';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DELIVERED_BY_SELLER';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CONFIRMED_BY_BUYER';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'RELEASED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DISPUTED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'REFUNDED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CANCELLED';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'FAILED';
+        END IF;
+      END $$;
+    `);
+  } catch (err) {
+    console.warn("No se pudo asegurar valores de order_status:", err?.message || err);
+  }
+}
+
+async function ensurePaymentStatusValues() {
+  try {
+    await pool.query(`
+      DO $$ BEGIN
+        PERFORM 1 FROM pg_type WHERE typname = 'payment_status';
+        IF FOUND THEN
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'INIT';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'AUTHORIZED';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'COMMITTED';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'FAILED';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'REVERSED';
+          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'ABORTED';
+        END IF;
+      END $$;
+    `);
+  } catch (err) {
+    console.warn("No se pudo asegurar valores de payment_status:", err?.message || err);
+  }
+}
+
 // Middleware
-const allowedOrigin = process.env.CORS_ORIGIN || "http://localhost:5173";
-app.use(
-  cors({
-    origin: allowedOrigin,
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    allowedHeaders: ["Content-Type", "Authorization"],
-    credentials: false,
-  })
-);
+const defaultOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
+const rawOrigins = process.env.CORS_ALLOWED_ORIGINS || process.env.CORS_ORIGIN || "";
+const allowedOrigins = (rawOrigins ? rawOrigins.split(",") : defaultOrigins)
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const corsOptions = {
+  origin: (origin, callback) => {
+    if (!origin) return callback(null, true);
+    if (allowedOrigins.includes(origin)) return callback(null, true);
+    return callback(new Error("Origen no permitido por CORS"));
+  },
+  methods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+  allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
+  credentials: true,
+};
+
+app.use(cors(corsOptions));
+app.options(/.*/, cors(corsOptions));
 
 // Helmet + CSP (desarrollo permite Vite y websockets)
 const isProd = process.env.NODE_ENV === "production";
+const connectSources = new Set(["'self'"]);
+allowedOrigins.forEach((origin) => {
+  connectSources.add(origin);
+  try {
+    const parsed = new URL(origin);
+    const wsScheme = parsed.protocol === "https:" ? "wss:" : "ws:";
+    connectSources.add(`${wsScheme}//${parsed.host}`);
+  } catch {
+    // ignorar origenes invalidos
+  }
+});
+connectSources.add("ws://localhost:5173");
+connectSources.add("ws://127.0.0.1:5173");
+
 const cspDirectives = {
   defaultSrc: ["'self'"],
   scriptSrc: ["'self'", "'unsafe-inline'"],
   styleSrc: ["'self'", "'unsafe-inline'"],
   imgSrc: ["'self'", "data:", "blob:", "https://source.unsplash.com", "https://images.unsplash.com", "https://picsum.photos"],
-  connectSrc: ["'self'", allowedOrigin, "ws://localhost:5173", "ws://127.0.0.1:5173"],
+  connectSrc: Array.from(connectSources),
   frameAncestors: ["'none'"],
 };
 app.use(
@@ -58,6 +168,8 @@ app.use(
 
 // Aceptar hasta ~6MB para KYC base64 sin exceder límites
 app.use(express.json({ limit: "6mb" }));
+// Webpay envía application/x-www-form-urlencoded en el retorno
+app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger);
 // Request-ID para trazabilidad
 app.use(withRequestId);
@@ -83,8 +195,9 @@ app.use(
   (req, res, next) => {
     try {
       res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-      // No es estrictamente necesario para <img>, pero ayuda en algunos navegadores/entornos
-      res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
+      const origin = req.headers.origin;
+      const allowOrigin = origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0] || "*";
+      res.setHeader("Access-Control-Allow-Origin", allowOrigin);
     } catch {}
     next();
   },
@@ -242,22 +355,9 @@ app.use(errorHandler);
       console.warn('Bootstrap order_reads falló:', e?.message || e);
     }
 
-    // Super admin bootstrap (idempotente)
-    const adminEmail = process.env.BOOTSTRAP_ADMIN_EMAIL || "soporte.projectg@gmail.com";
-    const adminName = process.env.BOOTSTRAP_ADMIN_NAME || "AdminPG";
-    const adminPass = process.env.BOOTSTRAP_ADMIN_PASSWORD || "InacapPG2026";
-    const { rows } = await pool.query("SELECT id FROM users WHERE email = $1", [adminEmail]);
-    if (rows.length === 0) {
-      // Hash minimal: defer to bcrypt in app layer if available
-      const bcrypt = await import("bcrypt");
-      const hash = await bcrypt.default.hash(adminPass, 10);
-      await pool.query(
-        `INSERT INTO users (email, password_hash, username, nombre, role, is_verified, status, is_superadmin)
-         VALUES ($1, $2, $3, $4, 'admin', TRUE, 'active', TRUE)`,
-        [adminEmail, hash, adminName.toLowerCase(), adminName]
-      );
-      console.log("Bootstrap: superadmin creado");
-    }
+    await ensureOrderEnumValues();
+    await ensurePaymentStatusValues();
+    await ensureSuperAdmin();
   } catch (e) {
     console.warn("Bootstrap parcial falló:", e?.message || e);
   }
@@ -267,13 +367,11 @@ app.use(errorHandler);
 (async () => {
   try {
     if (process.env.SEED_DEMO !== "true") return;
-    // Verifica si existe tabla products
-    const exists = await pool.query(
-      "SELECT to_regclass('public.products') as t"
-    );
+    // Verifica si existe tabla listings
+    const exists = await pool.query("SELECT to_regclass('listings') as t");
     if (!exists.rows[0] || !exists.rows[0].t) return;
 
-    const { rows } = await pool.query("SELECT COUNT(1)::int AS c FROM products");
+    const { rows } = await pool.query("SELECT COUNT(1)::int AS c FROM listings");
     const count = rows?.[0]?.c || 0;
     if (count >= 40) return;
 
@@ -308,11 +406,11 @@ app.use(errorHandler);
       });
     }
 
-    const text = `INSERT INTO products (name, description, price, category, thumbnail_url, stock, status, seller_id)
+    const text = `INSERT INTO listings (title, description, price_clp, category, thumbnail_url, stock, is_active, seller_id)
                   VALUES ${values
                     .map(
                       (_, idx) =>
-                        `($${idx * 7 + 1}, $${idx * 7 + 2}, $${idx * 7 + 3}, $${idx * 7 + 4}, $${idx * 7 + 5}, $${idx * 7 + 6}, 'published', $${idx * 7 + 7})`
+                        `($${idx * 7 + 1}, $${idx * 7 + 2}, $${idx * 7 + 3}, $${idx * 7 + 4}, $${idx * 7 + 5}, $${idx * 7 + 6}, TRUE, $${idx * 7 + 7})`
                     )
                     .join(",")}`;
     const params = values.flatMap((v) => [v.name, v.description, v.price, v.category, v.image, v.stock, v.sellerId]);
