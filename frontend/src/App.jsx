@@ -18,6 +18,9 @@ import OrdersMine from './pages/OrdersMine.jsx';
 import OrdersSales from './pages/OrdersSales.jsx';
 import React from 'react';
 import OrderDetail from './pages/OrderDetail.jsx';
+import Subasta from './pages/Subasta.jsx';
+import Planes from './pages/Planes.jsx';
+import RecargarSaldo from './pages/RecargarSaldo.jsx';
 
 export default function App() {
   const { user } = useAuth();
@@ -42,6 +45,9 @@ export default function App() {
         <Route path="/ventas" element={user ? <OrdersSales /> : <Navigate to="/login" />} />
         <Route path="/admin" element={user && (user.role === 'admin' || user.isSuperadmin) ? <AdminPanel /> : <Navigate to="/" />} />
         <Route path="/soporte" element={<Soporte />} />
+        <Route path="/subasta" element={<Subasta />} />
+        <Route path="/planes" element={<Planes />} />
+        <Route path="/recargar" element={user ? <RecargarSaldo /> : <Navigate to="/login" />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </>
