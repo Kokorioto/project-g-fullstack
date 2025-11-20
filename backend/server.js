@@ -27,6 +27,12 @@ const PORT = process.env.PORT || 5000;
 // Conectar a la base de datos
 connectDB();
 
+// DevTools de Chrome solicita recursos en /.well-known; si 404, finalhandler envía CSP "default-src 'none'"
+// que genera un warning en consola. Respondemos 204 para evitar el ruido sin tocar el resto del pipeline.
+app.use("/.well-known", (_req, res) => {
+  res.status(204).end();
+});
+
 async function ensureSuperAdmin() {
   const adminEmail = (process.env.BOOTSTRAP_ADMIN_EMAIL || "soporte.projectg@gmail.com").trim().toLowerCase();
   const adminName = (process.env.BOOTSTRAP_ADMIN_NAME || "AdminPG").trim();

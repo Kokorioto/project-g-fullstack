@@ -25,6 +25,16 @@ const redirectUrl = ({ status, orderId, amount, code } = {}) => {
 const backendBase = (req) =>
   BACKEND_BASE_URL || `${req.protocol}://${req.get("host")}`;
 
+const buildBackendUrl = (pathname, req) => {
+  try {
+    return new URL(pathname, backendBase(req)).toString();
+  } catch (e) {
+    const base = (backendBase(req) || "").replace(/\/+$/, "");
+    const path = pathname.startsWith("/") ? pathname : `/${pathname}`;
+    return `${base}${path}`;
+  }
+};
+
 const buildBuyOrder = (orderId) =>
   `PG${orderId.replace(/-/g, "").slice(-24)}`.toUpperCase();
 
@@ -173,9 +183,7 @@ export async function webpayInit(req, res, next) {
 
     const buyOrder = buildBuyOrder(order_id);
     const sessionId = String(buyerId);
-    const returnUrl = `${backendBase(
-      req
-    )}/api/payments/webpay/callback`;
+    const returnUrl = buildBackendUrl("/api/payments/webpay/callback", req);
     const tx = await createWebpayTransaction(
       buyOrder,
       sessionId,
