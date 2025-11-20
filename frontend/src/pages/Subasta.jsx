@@ -22,6 +22,7 @@ const createInitialChat = () => [
 
 const AUCTION_STORAGE_KEY = "project-g-live-auction";
 const VIEWER_SESSION_KEY = "project-g-viewer-session-id";
+const WALLET_STORAGE_KEY = "project-g-auction-wallet";
 const LIVE_REPORT_REASONS = [
   { id: "content", label: "Contenido inapropiado" },
   { id: "spam", label: "Spam o estafa" },
@@ -91,6 +92,27 @@ const persistStoredAuction = (auction) => {
   }
 };
 
+const readWalletBalance = () => {
+  if (typeof window === "undefined") return 0;
+  try {
+    const raw = window.localStorage.getItem(WALLET_STORAGE_KEY);
+    if (!raw) return 0;
+    const parsed = Number(raw);
+    return Number.isFinite(parsed) ? parsed : 0;
+  } catch {
+    return 0;
+  }
+};
+
+const persistWalletBalance = (amount) => {
+  if (typeof window === "undefined") return;
+  try {
+    window.localStorage.setItem(WALLET_STORAGE_KEY, String(amount));
+  } catch {
+    /* ignore */
+  }
+};
+
 export default function Subasta() {
   const { user } = useAuth();
   const navigate = useNavigate();
@@ -112,6 +134,7 @@ export default function Subasta() {
     return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 1) : 1;
   });
   const videoRef = useRef(null);
+  const [nowTs, setNowTs] = useState(Date.now());
 
   const viewerId = user?.id || user?.email || user?.username || "invitado";
   const viewerName = user?.nombre || user?.username || user?.email || "Invitado";
@@ -191,6 +214,12 @@ export default function Subasta() {
       window.clearInterval(interval);
     };
   }, [syncAuctionFromStorage]);
+
+  useEffect(() => {
+    if (!auction) return undefined;
+    const interval = window.setInterval(() => setNowTs(Date.now()), 1000);
+    return () => window.clearInterval(interval);
+  }, [auction?.endsAt, auction?.currentBid]);
 
   useEffect(() => {
     if (auction) return;
@@ -281,6 +310,11 @@ export default function Subasta() {
     return Number(auction.viewers || 0);
   }, [auction]);
 
+  const isExpired = useMemo(() => {
+    if (!auction?.endsAt) return false;
+    return auction.endsAt.getTime() <= nowTs;
+  }, [auction?.endsAt, nowTs]);
+
   const toggleSetup = () => {
     if (requireLogin) {
       navigate("/login");
@@ -344,7 +378,18 @@ export default function Subasta() {
 
   const finishAuction = () => {
     if (!auction || !isHost) return;
-    announce(`La subasta terminó con una puja de ${currencyFormatter.format(auction.currentBid)}.`);
+    const hasBids = auction.bids && auction.bids.length > 0;
+    if (hasBids) {
+      const gross = Number(auction.currentBid || 0);
+      const fee = Math.round(gross * 0.05);
+      const net = Math.max(0, gross - fee);
+      const currentWallet = readWalletBalance();
+      const updatedWallet = currentWallet + net;
+      persistWalletBalance(updatedWallet);
+      announce(`Subasta cerrada en ${currencyFormatter.format(gross)}. Se acreditan ${currencyFormatter.format(net)} (5% de comisión).`);
+    } else {
+      announce("Subasta cerrada sin pujas, no se acreditan fondos.");
+    }
     persistStoredAuction(null);
     setAuction(null);
   };
@@ -420,12 +465,12 @@ export default function Subasta() {
 
   const liveEndsIn = useMemo(() => {
     if (!auction?.endsAt) return "";
-    const diffMs = auction.endsAt.getTime() - Date.now();
+    const diffMs = auction.endsAt.getTime() - nowTs;
     if (diffMs <= 0) return "Cerrada";
     const hours = Math.floor(diffMs / (1000 * 60 * 60));
     const minutes = Math.floor((diffMs / (1000 * 60)) % 60);
     return `${hours}h ${minutes}m restantes`;
-  }, [auction?.endsAt, auction?.currentBid]);
+  }, [auction?.endsAt, auction?.currentBid, nowTs]);
 
   return (
     <div className="max-w-6xl mx-auto py-10 px-4 space-y-8">
@@ -452,12 +497,12 @@ export default function Subasta() {
             </div>
           )}
         </div>
-        <div className="flex items-center gap-3">
-          {auction ? (
-            <span className="inline-flex items-center rounded-full bg-emerald-100 text-emerald-700 px-3 py-1 text-xs font-semibold">
-              Subasta activa
-            </span>
-          ) : (
+          <div className="flex items-center gap-3">
+            {auction ? (
+              <span className="inline-flex items-center rounded-full bg-emerald-100 text-emerald-700 px-3 py-1 text-xs font-semibold">
+                Subasta activa
+              </span>
+            ) : (
             <span className="inline-flex items-center rounded-full bg-slate-100 text-slate-600 px-3 py-1 text-xs font-semibold">
               Sin subasta activa
             </span>

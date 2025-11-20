@@ -59,12 +59,25 @@ export default function Dashboard() {
   const userBalance = useMemo(() => {
     if (!user) return 0;
     const candidateKeys = ["balance_clp", "balance", "walletBalance", "saldo", "saldo_clp"];
+    let base = 0;
     for (const key of candidateKeys) {
       if (user[key] == null) continue;
       const numeric = Number(user[key]);
-      if (!Number.isNaN(numeric)) return numeric;
+      if (!Number.isNaN(numeric)) {
+        base = numeric;
+        break;
+      }
     }
-    return 0;
+    if (typeof window !== "undefined") {
+      try {
+        const stored = window.localStorage.getItem("project-g-auction-wallet");
+        const extra = Number(stored);
+        if (!Number.isNaN(extra)) base += extra;
+      } catch {
+        /* ignore */
+      }
+    }
+    return base;
   }, [user]);
 
   const handleDelete = async (productId) => {

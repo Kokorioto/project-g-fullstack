@@ -12,6 +12,7 @@ const linkStyle = ({ isActive }) =>
   ].join(" ");
 
 const BALANCE_KEYS = ["balance_clp", "balance", "walletBalance", "saldo", "saldo_clp"];
+const WALLET_SIM_KEY = "project-g-auction-wallet";
 const balanceFormatter = new Intl.NumberFormat("es-CL", {
   style: "currency",
   currency: "CLP",
@@ -56,13 +57,28 @@ export default function Navbar() {
   const canModerate = user && (user.role === "admin" || user.role === "moderator" || user.isSuperadmin);
 
   const userBalance = useMemo(() => {
-    if (!user) return 0;
-    for (const key of BALANCE_KEYS) {
-      if (user[key] == null) continue;
-      const numeric = Number(user[key]);
-      if (!Number.isNaN(numeric)) return numeric;
+    if (typeof window === "undefined") return 0;
+    let base = 0;
+    if (user) {
+      for (const key of BALANCE_KEYS) {
+        if (user[key] == null) continue;
+        const numeric = Number(user[key]);
+        if (!Number.isNaN(numeric)) {
+          base = numeric;
+          break;
+        }
+      }
     }
-    return 0;
+    try {
+      const stored = window.localStorage.getItem(WALLET_SIM_KEY);
+      const extra = Number(stored);
+      if (!Number.isNaN(extra)) {
+        base += extra;
+      }
+    } catch {
+      /* ignore */
+    }
+    return base;
   }, [user]);
   const userBalanceLabel = balanceFormatter.format(userBalance);
 
