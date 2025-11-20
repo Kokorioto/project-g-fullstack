@@ -11,6 +11,9 @@ import {
   adminRejectVerification,
   resolveDispute,
   adminOrderMessages,
+  adminListPayoutRequests,
+  adminUpdatePayoutStatus,
+  adminUpdateKycStatus,
 } from "../controllers/adminController.js";
 
 const router = express.Router();
@@ -25,6 +28,10 @@ router.delete("/users/:id", verifyToken, requireRole("admin"), adminSuspendUser)
 router.get("/verifications", verifyToken, requireRole("admin", "moderator"), adminListVerifications);
 router.post("/verifications/:id/approve", verifyToken, requireRole("admin", "moderator"), adminApproveVerification);
 router.post("/verifications/:id/reject", verifyToken, requireRole("admin", "moderator"), adminRejectVerification);
+
+router.get("/payouts", verifyToken, requireRole("admin", "moderator"), adminListPayoutRequests);
+router.post("/payouts/:id/status", verifyToken, requireRole("admin"), adminUpdatePayoutStatus);
+router.post("/users/:id/kyc", verifyToken, requireRole("admin", "moderator"), adminUpdateKycStatus);
 
 // Disputas
 router.post("/disputes/:id/resolve", verifyToken, requireRole("admin"), resolveDispute);

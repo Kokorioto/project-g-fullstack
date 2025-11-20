@@ -12,9 +12,12 @@ import orderRoutes from "./routes/orders.js";
 import adminRoutes from "./routes/admin.js";
 import paymentsRouter from "./routes/payments.js";
 import chatRouter from "./routes/chat.js";
+import disputeRoutes from "./routes/disputes.js";
+import buyOrderRoutes from "./routes/buyOrders.js";
 import path from "path";
 import notificationsRouter from "./routes/notifications.js";
 import { initWs } from "./services/ws.js";
+import { startPaymentCleanup } from "./services/paymentCleanup.js";
 
 dotenv.config();
 
@@ -63,50 +66,6 @@ async function ensureSuperAdmin() {
       [adminEmail, hash, usernameBase, adminName]
     );
     console.log("Bootstrap: superadmin creado");
-  }
-}
-
-async function ensureOrderEnumValues() {
-  try {
-    await pool.query(`
-      DO $$ BEGIN
-        PERFORM 1 FROM pg_type WHERE typname = 'order_status';
-        IF FOUND THEN
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CREATED';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAYMENT_PENDING';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAID_HELD';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DELIVERED_BY_SELLER';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CONFIRMED_BY_BUYER';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'RELEASED';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DISPUTED';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'REFUNDED';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CANCELLED';
-          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'FAILED';
-        END IF;
-      END $$;
-    `);
-  } catch (err) {
-    console.warn("No se pudo asegurar valores de order_status:", err?.message || err);
-  }
-}
-
-async function ensurePaymentStatusValues() {
-  try {
-    await pool.query(`
-      DO $$ BEGIN
-        PERFORM 1 FROM pg_type WHERE typname = 'payment_status';
-        IF FOUND THEN
-          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'INIT';
-          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'AUTHORIZED';
-          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'COMMITTED';
-          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'FAILED';
-          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'REVERSED';
-          ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'ABORTED';
-        END IF;
-      END $$;
-    `);
-  } catch (err) {
-    console.warn("No se pudo asegurar valores de payment_status:", err?.message || err);
   }
 }
 
@@ -168,7 +127,6 @@ app.use(
 
 // Aceptar hasta ~6MB para KYC base64 sin exceder límites
 app.use(express.json({ limit: "6mb" }));
-// Webpay envía application/x-www-form-urlencoded en el retorno
 app.use(express.urlencoded({ extended: true }));
 app.use(requestLogger);
 // Request-ID para trazabilidad
@@ -182,6 +140,8 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/payments", paymentsRouter);
 app.use("/api/notifications", notificationsRouter);
 app.use("/api", chatRouter);
+app.use("/api/disputes", disputeRoutes);
+app.use("/api/buy-orders", buyOrderRoutes);
 
 // Serve uploads (evidences)
 import fs from "fs";
@@ -222,6 +182,7 @@ app.get('/readiness', async (_req, res) => {
           ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CREATED';
           ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAYMENT_PENDING';
           ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAID_HELD';
+          ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DELIVERY_IN_PROGRESS';
           ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DELIVERED_BY_SELLER';
           ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CONFIRMED_BY_BUYER';
           ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'RELEASED';
@@ -263,6 +224,7 @@ const srv = app.listen(PORT, () => {
   console.log(`Servidor backend escuchando en http://localhost:${PORT}`);
 });
 initWs(srv);
+startPaymentCleanup();
 
 // Manejo de errores al final
 app.use(errorHandler);
@@ -367,11 +329,15 @@ app.use(errorHandler);
 (async () => {
   try {
     if (process.env.SEED_DEMO !== "true") return;
-    // Verifica si existe tabla listings
-    const exists = await pool.query("SELECT to_regclass('listings') as t");
+    // Verifica si existe tabla products
+    const exists = await pool.query(
+      "SELECT to_regclass('public.products') as t"
+    );
     if (!exists.rows[0] || !exists.rows[0].t) return;
 
-    const { rows } = await pool.query("SELECT COUNT(1)::int AS c FROM listings");
+    const { rows } = await pool.query(
+      "SELECT COUNT(1)::int AS c FROM products"
+    );
     const count = rows?.[0]?.c || 0;
     if (count >= 40) return;
 
@@ -406,14 +372,22 @@ app.use(errorHandler);
       });
     }
 
-    const text = `INSERT INTO listings (title, description, price_clp, category, thumbnail_url, stock, is_active, seller_id)
+    const text = `INSERT INTO products (name, description, price, category, thumbnail_url, stock, status, seller_id)
                   VALUES ${values
                     .map(
                       (_, idx) =>
-                        `($${idx * 7 + 1}, $${idx * 7 + 2}, $${idx * 7 + 3}, $${idx * 7 + 4}, $${idx * 7 + 5}, $${idx * 7 + 6}, TRUE, $${idx * 7 + 7})`
+                        `($${idx * 7 + 1}, $${idx * 7 + 2}, $${idx * 7 + 3}, $${idx * 7 + 4}, $${idx * 7 + 5}, $${idx * 7 + 6}, 'published', $${idx * 7 + 7})`
                     )
                     .join(",")}`;
-    const params = values.flatMap((v) => [v.name, v.description, v.price, v.category, v.image, v.stock, v.sellerId]);
+    const params = values.flatMap((v) => [
+      v.name,
+      v.description,
+      v.price,
+      v.category,
+      v.image,
+      v.stock,
+      v.sellerId,
+    ]);
     await pool.query(text, params);
     console.log("Seed DEMO: productos insertados");
   } catch (err) {

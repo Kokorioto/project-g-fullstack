@@ -18,9 +18,16 @@ import OrdersMine from './pages/OrdersMine.jsx';
 import OrdersSales from './pages/OrdersSales.jsx';
 import React from 'react';
 import OrderDetail from './pages/OrderDetail.jsx';
+import BuyOrders from './pages/BuyOrders.jsx';
+import DisputesPanel from './pages/DisputesPanel.jsx';
+import PublicProfile from './pages/PublicProfile.jsx';
+import Wallet from './pages/Wallet.jsx';
+import AdminPayouts from './pages/AdminPayouts.jsx';
 
 export default function App() {
   const { user } = useAuth();
+  const isAdmin = user && (user.role === 'admin' || user.isSuperadmin);
+  const canModerate = user && (user.role === 'admin' || user.role === 'moderator' || user.isSuperadmin);
   return (
     <>
       <Navbar />
@@ -40,8 +47,13 @@ export default function App() {
         <Route path="/notificaciones" element={user ? <Notifications /> : <Navigate to="/login" />} />
         <Route path="/compras" element={user ? <OrdersMine /> : <Navigate to="/login" />} />
         <Route path="/ventas" element={user ? <OrdersSales /> : <Navigate to="/login" />} />
-        <Route path="/admin" element={user && (user.role === 'admin' || user.isSuperadmin) ? <AdminPanel /> : <Navigate to="/" />} />
+        <Route path="/buy-orders" element={user ? <BuyOrders /> : <Navigate to="/login" />} />
+        <Route path="/admin" element={isAdmin ? <AdminPanel /> : <Navigate to="/" />} />
+        <Route path="/admin/disputas" element={canModerate ? <DisputesPanel /> : <Navigate to="/" />} />
+        <Route path="/admin/retiros" element={isAdmin ? <AdminPayouts /> : <Navigate to="/" />} />
         <Route path="/soporte" element={<Soporte />} />
+        <Route path="/perfil-publico/:id" element={<PublicProfile />} />
+        <Route path="/finanzas" element={user ? <Wallet /> : <Navigate to="/login" />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </>

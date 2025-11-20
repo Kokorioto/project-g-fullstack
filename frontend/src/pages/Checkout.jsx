@@ -2,8 +2,14 @@ import React, { useMemo, useState } from "react";
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
+<<<<<<< HEAD
 import { createOrder as createOrderApi, createWebpayTransaction } from "../services/api";
 import { redirectToWebpay } from "../utils/webpay";
+=======
+import { createOrder as createOrderApi, webpayInit } from "../services/api";
+import { useNavigate } from "react-router-dom";
+import { navigateToWebpay } from "../utils/payments";
+>>>>>>> Damian
 
 export default function Checkout() {
   const { cartItems } = useShop();
@@ -40,6 +46,7 @@ export default function Checkout() {
       const listingId = item.listingId || item.listing_id;
       if (!listingId) throw new Error('El producto no tiene listingId');
       const { data: order } = await createOrderApi(listingId);
+<<<<<<< HEAD
       const amount = resolveAmount(order);
       const buyOrder = `PG-${order.id}-${Date.now()}`;
       const sessionId = `${order.id}-${Date.now()}`;
@@ -49,6 +56,10 @@ export default function Checkout() {
         headers
       );
       redirectToWebpay(tx.url, tx.token);
+=======
+      const { data: init } = await webpayInit(order.id, { 'Idempotency-Key': `ck-${Date.now()}` });
+      navigateToWebpay(navigate, { orderId: order.id, token: init.token, url: init.url });
+>>>>>>> Damian
     } catch (e) {
       addToast("No pudimos crear la orden", "error");
     } finally {

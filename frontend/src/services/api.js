@@ -57,6 +57,9 @@ export const adminDeleteUser = (id) => apiClient.delete(`/admin/users/${id}`);
 export const adminListVerifications = () => apiClient.get("/admin/verifications");
 export const adminApproveVerification = (id) => apiClient.post(`/admin/verifications/${id}/approve`);
 export const adminRejectVerification = (id) => apiClient.post(`/admin/verifications/${id}/reject`);
+export const adminListPayouts = () => apiClient.get('/admin/payouts');
+export const adminUpdatePayoutStatus = (id, data) => apiClient.post(`/admin/payouts/${id}/status`, data);
+export const adminUpdateKycStatus = (id, data) => apiClient.post(`/admin/users/${id}/kyc`, data);
 export const getProducts = (params) => apiClient.get("/products", { params });
 export const getProductById = (id) => apiClient.get(`/products/${id}`);
 export const publishProduct = async (data) => {
@@ -92,7 +95,9 @@ export const listMySales = () => apiClient.get("/orders/sales");
 // Preferir listing_id. Acepta también objeto producto con {listingId}
 export const createOrder = (arg) => {
   if (typeof arg === 'object' && arg && arg.listingId) {
-    return apiClient.post('/orders', { listing_id: arg.listingId });
+    const payload = { listing_id: arg.listingId };
+    if (arg.quantity) payload.quantity = arg.quantity;
+    return apiClient.post('/orders', payload);
   }
   if (typeof arg === 'string') {
     // Asumimos es un listing_id
@@ -105,9 +110,37 @@ export const createOrder = (arg) => {
   return Promise.reject(new Error('createOrder requiere listing_id o producto con listingId'));
 };
 export const listMyOrders = () => apiClient.get('/orders/mine');
-export const deliverOrder = (id, delivery_payload) => apiClient.post(`/orders/${id}/deliver`, { delivery_payload });
+export const getOrderDetail = (id) => apiClient.get(`/orders/${id}`);
+export const startDelivery = (id, data = {}) => apiClient.post(`/orders/${id}/start-delivery`, data);
+export const deliverOrder = (id, payload = {}) => {
+  const files = Array.isArray(payload.files) ? payload.files.filter(Boolean) : [];
+  const note =
+    payload.note ||
+    payload.delivery_note ||
+    (payload.delivery_payload && (payload.delivery_payload.note || payload.delivery_payload.text));
+  if (files.length > 0) {
+    const form = new FormData();
+    if (note) form.append('delivery_note', note);
+    files.slice(0, 20).forEach((file) => form.append('evidence', file));
+    return apiClient.post(`/orders/${id}/deliver`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    });
+  }
+  const body = {};
+  if (payload.delivery_payload) body.delivery_payload = payload.delivery_payload;
+  else if (note) body.delivery_payload = { note };
+  return apiClient.post(`/orders/${id}/deliver`, body);
+};
 export const confirmOrder = (id) => apiClient.post(`/orders/${id}/confirm`);
-export const disputeOrder = (id, payload) => apiClient.post(`/orders/${id}/dispute`, payload);
+export const disputeOrder = (id, payload) => {
+  const reason = payload?.reason || 'sin_detalle';
+  return apiClient.post('/disputes', { order_id: id, reason });
+};
+export const releaseOrder = (id) => apiClient.post(`/orders/${id}/release`);
+export const listDisputes = (params) => apiClient.get('/disputes', { params });
+export const getDispute = (id) => apiClient.get(`/disputes/${id}`);
+export const resolveDispute = (id, data) => apiClient.patch(`/disputes/${id}/resolve`, data);
+export const assignDisputeModerator = (id) => apiClient.post(`/disputes/${id}/assign`);
 
 // Chat
 export const listOrderMessages = (orderId) => apiClient.get(`/orders/${orderId}/messages`);
@@ -121,14 +154,34 @@ export const sendOrderMessage = (orderId, { body, imageFile } = {}) => {
 };
 
 export const markOrderRead = (orderId) => apiClient.post(`/orders/${orderId}/read`);
+export const rateOrder = (orderId, payload) => apiClient.post(`/orders/${orderId}/rate`, payload);
 
 
+<<<<<<< HEAD
 // Pagos Webpay: crea transacción real (modo integración)
 export const createWebpayTransaction = (payload, headers = {}) =>
   apiClient.post('/payments/webpay/create', payload, { headers });
+=======
+// Payments (simulado)
+export const webpayInit = (order_id, headers = {}) =>
+  apiClient.post('/payments/webpay/init', { order_id }, { headers });
+>>>>>>> Damian
 
 // Notifications
 export const listNotifications = () => apiClient.get('/notifications');
 export const markNotificationRead = (id) => apiClient.post(`/notifications/${id}/read`);
+export const getPublicProfile = (id) => apiClient.get(`/users/${id}/public-profile`);
+export const getFinancialProfile = () => apiClient.get('/users/me/financial');
+export const updateFinancialProfile = (payload) => apiClient.put('/users/me/financial', payload);
+export const listMyPayouts = () => apiClient.get('/users/me/payouts');
+export const requestPayout = (payload) => apiClient.post('/users/me/payouts', payload);
+
+// Buy orders
+export const listBuyOrders = (params) => apiClient.get('/buy-orders', { params });
+export const listMyBuyOrders = () => apiClient.get('/buy-orders/mine');
+export const createBuyOrder = (data) => apiClient.post('/buy-orders', data);
+export const cancelBuyOrder = (id) => apiClient.patch(`/buy-orders/${id}/cancel`);
+export const listGames = () => apiClient.get('/products/games');
+export const askListingQuestion = (id, payload) => apiClient.post(`/products/${id}/questions`, payload);
 
 export default apiClient;

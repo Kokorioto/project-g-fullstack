@@ -195,3 +195,232 @@ export const requestVerification = async (req, res) => {
     return res.status(500).json({ message: "No se pudo solicitar verificación" });
   }
 };
+
+export const getPublicProfile = async (req, res) => {
+  const { id } = req.params || {};
+  if (!id) return res.status(400).json({ message: "usuario requerido" });
+  try {
+    const { rows: users } = await pool.query(
+      "SELECT id, nombre, username, created_at FROM users WHERE id=$1",
+      [id]
+    );
+    if (users.length === 0) {
+      return res.status(404).json({ message: "Usuario no encontrado" });
+    }
+    const user = users[0];
+    const { rows: statsRows } = await pool.query(
+      `SELECT
+         COUNT(*) FILTER (WHERE seller_id=$1 AND status IN ('RELEASED','CONFIRMED_BY_BUYER'))::int AS total_sales,
+         COUNT(*) FILTER (WHERE buyer_id=$1 AND status IN ('RELEASED','CONFIRMED_BY_BUYER'))::int AS total_purchases,
+         COUNT(*) FILTER (WHERE seller_id=$1)::int AS listings_created
+       FROM orders`,
+      [id]
+    );
+    const statsRow = statsRows[0] || {};
+    const { rows: ratingRows } = await pool.query(
+      `SELECT COALESCE(AVG(score),0)::numeric(10,2) AS avg_rating,
+              COUNT(*)::int AS rating_count
+       FROM ratings
+       WHERE ratee_id=$1`,
+      [id]
+    );
+    const ratingInfo = ratingRows[0] || { avg_rating: 0, rating_count: 0 };
+    const { rows: reviews } = await pool.query(
+      `SELECT r.score,
+              r.comment,
+              r.created_at,
+              r.order_id,
+              COALESCE(u.nombre,u.username,u.email) AS reviewer_name
+       FROM ratings r
+       LEFT JOIN users u ON u.id = r.rater_id
+       WHERE r.ratee_id=$1
+       ORDER BY r.created_at DESC
+       LIMIT 20`,
+      [id]
+    );
+    const { rows: listings } = await pool.query(
+      `SELECT id, title, price_clp, COALESCE(category, 'General') AS category,
+              COALESCE(thumbnail_url, image_url, '') AS image_url,
+              created_at
+       FROM listings
+       WHERE seller_id=$1 AND is_active = TRUE
+       ORDER BY created_at DESC
+       LIMIT 12`,
+      [id]
+    );
+    return res.json({
+      user,
+      stats: {
+        total_sales: statsRow.total_sales || 0,
+        total_purchases: statsRow.total_purchases || 0,
+        avg_rating: Number(ratingInfo.avg_rating || 0),
+        rating_count: ratingInfo.rating_count || 0,
+      },
+      listings,
+      reviews,
+    });
+  } catch (err) {
+    console.error("Error al cargar perfil público", err);
+    return res.status(500).json({ message: "No se pudo cargar el perfil" });
+  }
+};
+
+export const getFinancialProfile = async (req, res) => {
+  const userId = req.user.id;
+  try {
+    const { rows: users } = await pool.query(
+      `SELECT nombre, phone, address_line, city, country,
+              bank_account_holder, bank_account_number, bank_name, bank_rut, kyc_status
+       FROM users WHERE id=$1`,
+      [userId]
+    );
+    if (users.length === 0) return res.status(404).json({ message: 'Usuario no encontrado' });
+    const profile = users[0];
+    const { rows: balanceRows } = await pool.query(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status='RELEASED' THEN total_clp ELSE 0 END),0) AS released_total,
+         COALESCE(SUM(CASE WHEN status='CONFIRMED_BY_BUYER' THEN total_clp ELSE 0 END),0) AS awaiting_release
+       FROM orders WHERE seller_id=$1`,
+      [userId]
+    );
+    const { rows: payoutRows } = await pool.query(
+      `SELECT
+         COALESCE(SUM(CASE WHEN status IN ('pending','in_review') THEN amount_clp ELSE 0 END),0) AS locked_total,
+         COALESCE(SUM(CASE WHEN status='paid' THEN amount_clp ELSE 0 END),0) AS paid_total
+       FROM payout_requests WHERE user_id=$1`,
+      [userId]
+    );
+    const released = Number(balanceRows[0]?.released_total || 0);
+    const awaiting = Number(balanceRows[0]?.awaiting_release || 0);
+    const locked = Number(payoutRows[0]?.locked_total || 0);
+    const withdrawn = Number(payoutRows[0]?.paid_total || 0);
+    const available = Math.max(released - locked - withdrawn, 0);
+    return res.json({
+      profile,
+      balances: { released, awaiting_release: awaiting, locked, withdrawn, available, currency: 'CLP' },
+    });
+  } catch (err) {
+    console.error('Error obteniendo finanzas', err);
+    return res.status(500).json({ message: 'No se pudo obtener la información financiera' });
+  }
+};
+
+export const updateFinancialProfile = async (req, res) => {
+  const userId = req.user.id;
+  const {
+    phone,
+    address_line,
+    city,
+    country,
+    bank_account_holder,
+    bank_account_number,
+    bank_name,
+    bank_rut,
+  } = req.body || {};
+  try {
+    const { rows: current } = await pool.query('SELECT nombre, kyc_status FROM users WHERE id=$1', [userId]);
+    if (current.length === 0) return res.status(404).json({ message: 'Usuario no encontrado' });
+    if (bank_account_holder) {
+      const ref = (current[0].nombre || '').trim().toLowerCase();
+      if (ref && ref !== String(bank_account_holder).trim().toLowerCase()) {
+        return res.status(422).json({ message: 'El titular debe coincidir con tu nombre' });
+      }
+    }
+    const sets = [];
+    const values = [];
+    let i = 1;
+    const assign = (field, value) => {
+      if (value !== undefined) {
+        sets.push(`${field} = $${i}`);
+        values.push(value === null ? null : String(value).trim());
+        i += 1;
+      }
+    };
+    assign('phone', phone);
+    assign('address_line', address_line);
+    assign('city', city);
+    assign('country', country);
+    assign('bank_account_holder', bank_account_holder);
+    assign('bank_account_number', bank_account_number);
+    assign('bank_name', bank_name);
+    assign('bank_rut', bank_rut);
+    if (sets.length === 0) return res.status(400).json({ message: 'Sin cambios' });
+    let kycStatus = current[0].kyc_status || 'not_submitted';
+    if (kycStatus !== 'approved') {
+      kycStatus = 'pending_review';
+    }
+    sets.push(`kyc_status = $${i}`);
+    values.push(kycStatus);
+    i += 1;
+    await pool.query(`UPDATE users SET ${sets.join(', ')}, updated_at=now() WHERE id=$${i}`, [...values, userId]);
+    return getFinancialProfile(req, res);
+  } catch (err) {
+    console.error('Error actualizando perfil financiero', err);
+    return res.status(500).json({ message: 'No se pudo actualizar los datos financieros' });
+  }
+};
+
+export const listMyPayoutRequests = async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      `SELECT id, amount_clp, status, bank_name, bank_account_number, created_at, reviewed_at, notes
+       FROM payout_requests WHERE user_id=$1 ORDER BY created_at DESC LIMIT 50`,
+      [req.user.id]
+    );
+    return res.json(rows);
+  } catch (err) {
+    console.error('Error listando retiros', err);
+    return res.status(500).json({ message: 'No se pudo obtener el historial de retiros' });
+  }
+};
+
+export const requestPayout = async (req, res) => {
+  const userId = req.user.id;
+  const amount = Number(req.body?.amount_clp);
+  if (!Number.isFinite(amount) || amount <= 0) {
+    return res.status(422).json({ message: 'Monto inválido' });
+  }
+  try {
+    const { rows: users } = await pool.query(
+      `SELECT nombre, phone, address_line, city, country,
+              bank_account_holder, bank_account_number, bank_name, bank_rut, kyc_status
+       FROM users WHERE id=$1`,
+      [userId]
+    );
+    if (users.length === 0) return res.status(404).json({ message: 'Usuario no encontrado' });
+    const profile = users[0];
+    const required = [profile.phone, profile.address_line, profile.city, profile.country, profile.bank_account_holder, profile.bank_account_number, profile.bank_name, profile.bank_rut];
+    if (required.some((val) => !val || String(val).trim() === '')) {
+      return res.status(422).json({ message: 'Completa todos tus datos antes de retirar' });
+    }
+    if (profile.kyc_status !== 'approved') {
+      return res.status(409).json({ message: 'Tu KYC debe estar aprobado para retirar' });
+    }
+    const { rows: releasedRows } = await pool.query(
+      `SELECT COALESCE(SUM(CASE WHEN status='RELEASED' THEN total_clp ELSE 0 END),0) AS released_total
+       FROM orders WHERE seller_id=$1`,
+      [userId]
+    );
+    const { rows: payoutRows } = await pool.query(
+      `SELECT COALESCE(SUM(CASE WHEN status IN ('pending','in_review','paid') THEN amount_clp ELSE 0 END),0) AS amount_out
+       FROM payout_requests WHERE user_id=$1`,
+      [userId]
+    );
+    const released = Number(releasedRows[0]?.released_total || 0);
+    const already = Number(payoutRows[0]?.amount_out || 0);
+    const available = Math.max(released - already, 0);
+    if (amount > available) {
+      return res.status(409).json({ message: 'No tienes saldo suficiente' });
+    }
+    const { rows } = await pool.query(
+      `INSERT INTO payout_requests (user_id, amount_clp, bank_account_holder, bank_rut, bank_name, bank_account_number, status)
+       VALUES ($1,$2,$3,$4,$5,$6,'pending') RETURNING *`,
+      [userId, amount, profile.bank_account_holder, profile.bank_rut, profile.bank_name, profile.bank_account_number]
+    );
+    await logAudit(userId, 'PAYOUT_REQUEST', 'payout_requests', rows[0].id, { amount });
+    return res.status(201).json(rows[0]);
+  } catch (err) {
+    console.error('Error creando retiro', err);
+    return res.status(500).json({ message: 'No se pudo solicitar el retiro' });
+  }
+};
