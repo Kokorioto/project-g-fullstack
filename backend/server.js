@@ -69,6 +69,50 @@ async function ensureSuperAdmin() {
   }
 }
 
+async function ensureOrderEnumValues() {
+  const sql = `
+  DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_type WHERE typname='order_status') THEN
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CREATED';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAYMENT_PENDING';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'PAID_HELD';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DELIVERY_IN_PROGRESS';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DELIVERED_BY_SELLER';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CONFIRMED_BY_BUYER';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'RELEASED';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'DISPUTED';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'REFUNDED';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'CANCELLED';
+      ALTER TYPE order_status ADD VALUE IF NOT EXISTS 'FAILED';
+    END IF;
+  END $$;
+  `;
+  try {
+    await pool.query(sql);
+  } catch (e) {
+    console.warn("No se pudieron parchear order_status:", e?.message || e);
+  }
+}
+
+async function ensurePaymentStatusValues() {
+  const sql = `
+  DO $$ BEGIN
+    IF EXISTS (SELECT 1 FROM pg_type WHERE typname='payment_status') THEN
+      ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'INIT';
+      ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'AUTHORIZED';
+      ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'COMMITTED';
+      ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'FAILED';
+      ALTER TYPE payment_status ADD VALUE IF NOT EXISTS 'REVERSED';
+    END IF;
+  END $$;
+  `;
+  try {
+    await pool.query(sql);
+  } catch (e) {
+    console.warn("No se pudieron parchear payment_status:", e?.message || e);
+  }
+}
+
 // Middleware
 const defaultOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
 const rawOrigins = process.env.CORS_ALLOWED_ORIGINS || process.env.CORS_ORIGIN || "";

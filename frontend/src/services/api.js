@@ -1,18 +1,6 @@
 import axios from "axios";
 
-const resolveApiBaseUrl = () => {
-  if (import.meta.env.VITE_API_URL) {
-    return import.meta.env.VITE_API_URL;
-  }
-  if (typeof window !== "undefined") {
-    const { protocol, hostname, port } = window.location;
-    const apiPort = port && port !== "5173" ? port : "3001";
-    return `${protocol}//${hostname}:${apiPort}/api`;
-  }
-  return "http://localhost:3001/api";
-};
-
-const API_BASE_URL = resolveApiBaseUrl();
+const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -157,15 +145,9 @@ export const markOrderRead = (orderId) => apiClient.post(`/orders/${orderId}/rea
 export const rateOrder = (orderId, payload) => apiClient.post(`/orders/${orderId}/rate`, payload);
 
 
-<<<<<<< HEAD
-// Pagos Webpay: crea transacción real (modo integración)
-export const createWebpayTransaction = (payload, headers = {}) =>
-  apiClient.post('/payments/webpay/create', payload, { headers });
-=======
 // Payments (simulado)
 export const webpayInit = (order_id, headers = {}) =>
   apiClient.post('/payments/webpay/init', { order_id }, { headers });
->>>>>>> Damian
 
 // Notifications
 export const listNotifications = () => apiClient.get('/notifications');

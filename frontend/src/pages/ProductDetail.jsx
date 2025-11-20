@@ -1,13 +1,3 @@
-<<<<<<< HEAD
-import React, { useEffect, useMemo, useState } from "react";
-import { useLocation } from "react-router-dom";
-import { useParams } from "react-router-dom";
-import { deleteProduct, getProductById, updateProduct, createOrder, createWebpayTransaction } from "../services/api";
-import { useNavigate } from "react-router-dom";
-import { useShop } from "../context/ShopContext";
-import { useAuth } from "../context/AuthContext";
-import { redirectToWebpay } from "../utils/webpay";
-=======
 ﻿import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
@@ -21,7 +11,6 @@ import {
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
 import { navigateToWebpay } from "../utils/payments";
->>>>>>> Damian
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -41,18 +30,7 @@ export default function ProductDetail() {
   const [questionSuccess, setQuestionSuccess] = useState("");
   const [questionError, setQuestionError] = useState("");
   const navigate = useNavigate();
-<<<<<<< HEAD
-  const resolveOrderAmount = (orderData) => {
-    if (!orderData) return Number(product?.price || 0);
-    if (orderData.total_clp != null) return Math.round(Number(orderData.total_clp));
-    if (orderData.amount_clp != null) return Math.round(Number(orderData.amount_clp));
-    const unit = Number(orderData.unit_price_clp ?? product?.price ?? 0);
-    const qty = Number(orderData.quantity ?? 1);
-    return Math.round(unit * qty);
-  };
-=======
   const orderLockRef = useRef(false);
->>>>>>> Damian
 
   useEffect(() => {
     let mounted = true;
@@ -302,35 +280,7 @@ export default function ProductDetail() {
                 onClick={handleBuyNow}
                 disabled={creatingOrder}
               >
-<<<<<<< HEAD
-                Contactar vendedor
-              </button>
-              <button
-                type="button"
-                className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
-                onClick={async () => {
-                  try {
-                    const listingId = product.listingId;
-                    if (!listingId) throw new Error('listingId no disponible');
-                    const { data: order } = await createOrder(listingId);
-                    const amount = resolveOrderAmount(order);
-                    const buyOrder = `PG-${order.id}-${Date.now()}`;
-                    const sessionId = `${order.id}-${Date.now()}`;
-                    const headers = { 'Idempotency-Key': `pd-${Date.now()}` };
-                    const { data: tx } = await createWebpayTransaction(
-                      { order_id: order.id, amount, buyOrder, sessionId },
-                      headers
-                    );
-                    redirectToWebpay(tx.url, tx.token);
-                  } catch (e) {
-                    alert('No se pudo iniciar la compra');
-                  }
-                }}
-              >
-                Comprar ahora
-=======
                 {creatingOrder ? 'Generando orden...' : 'Comprar ahora'}
->>>>>>> Damian
               </button>
             </div>
           )}

@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useRef } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 
 const STATUS_COPY = {
@@ -30,14 +30,78 @@ const STATUS_COPY = {
 
 export default function PaymentResult() {
   const [search] = useSearchParams();
-  const statusKey = search.get('status') || 'error';
-  const orderId = search.get('order');
+  const formRef = useRef(null);
+
+  const rawStatus = search.get('status');
+  const statusKey = rawStatus || null;
+  const orderId = search.get('order') || search.get('order_id');
   const amount = search.get('amount');
   const code = search.get('code') ?? search.get('message');
+  const token = search.get('token');
+  const encodedUrl = search.get('url');
+  const redirectUrl = encodedUrl ? decodeURIComponent(encodedUrl) : null;
+
+  useEffect(() => {
+    if (token && redirectUrl && formRef.current) {
+      formRef.current.submit();
+    }
+  }, [token, redirectUrl]);
   const viewConfig = useMemo(
     () => STATUS_COPY[statusKey] || STATUS_COPY.error,
     [statusKey]
   );
+
+  if (token && redirectUrl) {
+    return (
+      <div className="max-w-xl mx-auto py-14 px-4">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-4">
+          <span className="inline-flex items-center rounded-full bg-slate-100 px-3 py-1 text-xs font-semibold text-slate-600">
+            Redirigiendo a Webpay
+          </span>
+          <h1 className="text-2xl font-semibold text-slate-900">Conectando con Webpay...</h1>
+          <p className="text-sm text-slate-600">
+            Estamos enviando tus datos de pago de forma segura. Si no eres redirigido automáticamente, utiliza el botón para continuar.
+          </p>
+          <form method="POST" ref={formRef} action={redirectUrl}>
+            <input type="hidden" name="token_ws" value={token} />
+            <button
+              type="submit"
+              className="inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Continuar con Webpay
+            </button>
+          </form>
+        </div>
+      </div>
+    );
+  }
+
+  if (!statusKey) {
+    return (
+      <div className="max-w-xl mx-auto py-14 px-4">
+        <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-4">
+          <h1 className="text-2xl font-semibold text-slate-900">No hay información de pago</h1>
+          <p className="text-sm text-slate-600">
+            No pudimos encontrar un resultado asociado a esta URL. Revisa el detalle de tu orden y vuelve a pulsar “Pagar”.
+          </p>
+          <div className="flex gap-3">
+            <Link
+              to="/compras"
+              className="inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
+            >
+              Ir a mis compras
+            </Link>
+            <Link
+              to="/"
+              className="inline-flex items-center rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold hover:border-slate-300"
+            >
+              Volver al catálogo
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="max-w-2xl mx-auto py-14 px-4">

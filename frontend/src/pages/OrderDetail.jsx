@@ -1,8 +1,4 @@
 ﻿import React, { useEffect, useMemo, useState } from 'react';
-<<<<<<< HEAD
-import { useParams } from 'react-router-dom';
-import { listMyOrders, listMySales, confirmOrder, disputeOrder, deliverOrder, createWebpayTransaction, listOrderMessages, sendOrderMessage, markOrderRead } from '../services/api';
-=======
 import { Link, useParams, useNavigate } from 'react-router-dom';
 import {
   getOrderDetail,
@@ -19,13 +15,9 @@ import {
   releaseOrder,
   resolveDispute,
 } from '../services/api';
->>>>>>> Damian
 import apiClient from '../services/api';
 import { navigateToWebpay } from "../utils/payments";
 import { useAuth } from '../context/AuthContext';
-<<<<<<< HEAD
-import { redirectToWebpay } from '../utils/webpay';
-=======
 import { useToast } from '../context/ToastContext';
 
 const API_ORIGIN = (() => {
@@ -134,7 +126,6 @@ function ActionModal({
     </div>
   );
 }
->>>>>>> Damian
 
 export default function OrderDetail() {
   const { id } = useParams();
@@ -143,16 +134,6 @@ export default function OrderDetail() {
   const [messages, setMessages] = useState([]);
   const [msgText, setMsgText] = useState('');
   const [msgFile, setMsgFile] = useState(null);
-<<<<<<< HEAD
-  const { user } = useAuth();
-  const resolveAmount = () => {
-    if (!order) return 0;
-    if (order.total_clp != null) return Math.round(Number(order.total_clp));
-    if (order.amount_clp != null) return Math.round(Number(order.amount_clp));
-    const unit = Number(order.unit_price_clp || order.price_clp || 0);
-    const qty = Number(order.quantity || 1);
-    return Math.round(unit * qty);
-=======
   const [deliveryNote, setDeliveryNote] = useState('');
   const [deliveryFiles, setDeliveryFiles] = useState([]);
   const [ratingForm, setRatingForm] = useState({ score: '5', comment: '' });
@@ -214,7 +195,6 @@ export default function OrderDetail() {
         error: parseError(err, 'No se pudo abrir la disputa.'),
       }));
     }
->>>>>>> Damian
   };
 
   const load = async () => {
@@ -336,20 +316,6 @@ export default function OrderDetail() {
   }, [id]);
 
   const pay = async () => {
-<<<<<<< HEAD
-    try {
-      const amount = resolveAmount();
-      const buyOrder = `PG-${order.id}-${Date.now()}`;
-      const sessionId = `${order.id}-${Date.now()}`;
-      const headers = { 'Idempotency-Key': `od-${Date.now()}` };
-      const { data } = await createWebpayTransaction(
-        { order_id: order.id, amount, buyOrder, sessionId },
-        headers
-      );
-      redirectToWebpay(data.url, data.token);
-    } catch (error) {
-      alert('No se pudo iniciar el pago');
-=======
     const { data } = await webpayInit(order.id, { 'Idempotency-Key': `od-${Date.now()}` });
     navigateToWebpay(navigate, { orderId: order.id, token: data.token, url: data.url });
   };
@@ -466,7 +432,6 @@ export default function OrderDetail() {
       setRatingError(err?.response?.data?.message || 'No pudimos registrar tu calificaciÃ³n');
     } finally {
       setRatingBusy(false);
->>>>>>> Damian
     }
   };
 

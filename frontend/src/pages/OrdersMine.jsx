@@ -1,9 +1,3 @@
-<<<<<<< HEAD
-import React, { useEffect, useState } from 'react';
-import { listMyOrders, createWebpayTransaction, confirmOrder, disputeOrder } from '../services/api';
-import { useNavigate } from 'react-router-dom';
-import { redirectToWebpay } from '../utils/webpay';
-=======
 import React, { useEffect, useMemo, useState } from "react";
 import { listMyOrders, webpayInit, confirmOrder, disputeOrder } from "../services/api";
 import { useNavigate } from "react-router-dom";
@@ -22,7 +16,6 @@ const resolveImage = (raw) => {
   if (raw.startsWith("/uploads")) return `${API_ORIGIN}${raw}`;
   return raw;
 };
->>>>>>> Damian
 
 export default function OrdersMine() {
   const [items, setItems] = useState([]);
@@ -52,35 +45,9 @@ export default function OrdersMine() {
     load();
   }, []);
 
-  const resolveAmount = (order) => {
-    if (!order) return 0;
-    if (order.total_clp != null) return Math.round(Number(order.total_clp));
-    if (order.amount_clp != null) return Math.round(Number(order.amount_clp));
-    const unit = Number(order.unit_price_clp || order.price_clp || 0);
-    const qty = Number(order.quantity || 1);
-    return Math.round(unit * qty);
-  };
-
   const startPayment = async (id) => {
-<<<<<<< HEAD
-    try {
-      const order = items.find((o) => String(o.id) === String(id));
-      const amount = resolveAmount(order);
-      const buyOrder = `PG-${id}-${Date.now()}`;
-      const sessionId = `${id}-${Date.now()}`;
-      const headers = { 'Idempotency-Key': `mi-${Date.now()}` };
-      const { data } = await createWebpayTransaction(
-        { order_id: id, amount, buyOrder, sessionId },
-        headers
-      );
-      redirectToWebpay(data.url, data.token);
-    } catch (error) {
-      alert('No se pudo iniciar el pago');
-    }
-=======
     const { data } = await webpayInit(id, { "Idempotency-Key": `mi-${Date.now()}` });
     navigateToWebpay(navigate, { orderId: id, token: data.token, url: data.url });
->>>>>>> Damian
   };
 
   const confirm = async (id) => {
