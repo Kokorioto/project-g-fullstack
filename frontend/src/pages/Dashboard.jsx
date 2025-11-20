@@ -56,6 +56,30 @@ export default function Dashboard() {
     [filteredSales]
   );
 
+  const userBalance = useMemo(() => {
+    if (!user) return 0;
+    const candidateKeys = ["balance_clp", "balance", "walletBalance", "saldo", "saldo_clp"];
+    let base = 0;
+    for (const key of candidateKeys) {
+      if (user[key] == null) continue;
+      const numeric = Number(user[key]);
+      if (!Number.isNaN(numeric)) {
+        base = numeric;
+        break;
+      }
+    }
+    if (typeof window !== "undefined") {
+      try {
+        const stored = window.localStorage.getItem("project-g-auction-wallet");
+        const extra = Number(stored);
+        if (!Number.isNaN(extra)) base += extra;
+      } catch {
+        /* ignore */
+      }
+    }
+    return base;
+  }, [user]);
+
   const handleDelete = async (productId) => {
     if (!window.confirm("¿Eliminar esta publicación?")) return;
     try {
@@ -107,6 +131,25 @@ export default function Dashboard() {
           </button>
         </div>
       </div>
+
+      <section className="mb-8">
+        <div className="rounded-2xl bg-gradient-to-r from-slate-900 via-slate-800 to-indigo-900 text-white p-6 flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
+          <div>
+            <p className="text-xs font-semibold uppercase tracking-[0.25em] text-white/60">Saldo disponible</p>
+            <p className="text-3xl font-semibold mt-1">{currencyFormatter.format(userBalance)} CLP</p>
+            <p className="text-sm text-white/70">Recarga fondos en CLP para tus subastas y compras.</p>
+          </div>
+          <div className="flex flex-col gap-2 text-sm text-white/80">
+            <span>Recuerda completar el flujo de Webpay para reflejar la recarga.</span>
+            <Link
+              to="/recargar"
+              className="inline-flex items-center justify-center rounded-xl border border-white/30 px-4 py-2 font-semibold hover:bg-white/10 transition-colors"
+            >
+              Recargar saldo
+            </Link>
+          </div>
+        </div>
+      </section>
 
       {myProducts.length === 0 ? (
         <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-slate-500">

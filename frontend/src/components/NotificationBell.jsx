@@ -1,14 +1,14 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { listNotifications, markNotificationRead } from '../services/api';
-import { useAuth } from '../context/AuthContext';
-import { formatNotificationMessage, getNotificationLink } from '../utils/notifications.js';
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
+import { listNotifications, markNotificationRead } from "../services/api";
+import { useAuth } from "../context/AuthContext";
+import { formatNotificationMessage, getNotificationLink } from "../utils/notifications.js";
 
 export default function NotificationBell() {
   const [open, setOpen] = useState(false);
   const [items, setItems] = useState([]);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
   const [initialized, setInitialized] = useState(false);
   const panelRef = useRef(null);
   const navigate = useNavigate();
@@ -18,13 +18,13 @@ export default function NotificationBell() {
 
   const fetchNotifications = async () => {
     setLoading(true);
-    setError('');
+    setError("");
     try {
       const { data } = await listNotifications();
       setItems(Array.isArray(data) ? data : []);
       setInitialized(true);
     } catch (err) {
-      setError(err?.response?.data?.message || 'No se pudieron cargar las notificaciones');
+      setError(err?.response?.data?.message || "No se pudieron cargar las notificaciones");
     } finally {
       setLoading(false);
     }
@@ -46,16 +46,14 @@ export default function NotificationBell() {
         setOpen(false);
       }
     };
-    window.addEventListener('mousedown', handler);
-    return () => window.removeEventListener('mousedown', handler);
+    window.addEventListener("mousedown", handler);
+    return () => window.removeEventListener("mousedown", handler);
   }, []);
 
   const markRead = async (id) => {
     try {
       await markNotificationRead(id);
-      setItems((prev) =>
-        prev.map((item) => (item.id === id ? { ...item, read_at: new Date().toISOString() } : item))
-      );
+      setItems((prev) => prev.map((item) => (item.id === id ? { ...item, read_at: new Date().toISOString() } : item)));
     } catch {
       /* ignore */
     }
@@ -68,9 +66,7 @@ export default function NotificationBell() {
       if (!notification.read_at) {
         await markNotificationRead(notification.id);
         setItems((prev) =>
-          prev.map((item) =>
-            item.id === notification.id ? { ...item, read_at: new Date().toISOString() } : item
-          )
+          prev.map((item) => (item.id === notification.id ? { ...item, read_at: new Date().toISOString() } : item))
         );
       }
     } catch {
@@ -118,7 +114,7 @@ export default function NotificationBell() {
                   <div
                     key={n.id}
                     className={`rounded border px-3 py-2 ${
-                      n.read_at ? 'border-slate-100 bg-slate-50' : 'border-indigo-100 bg-indigo-50'
+                      n.read_at ? "border-slate-100 bg-slate-50" : "border-indigo-100 bg-indigo-50"
                     }`}
                   >
                     <button
@@ -126,13 +122,11 @@ export default function NotificationBell() {
                       disabled={!link}
                       onClick={() => openNotification(n)}
                       className={`w-full text-left ${
-                        link ? 'text-slate-800 hover:text-indigo-700' : 'text-slate-400 cursor-default'
+                        link ? "text-slate-800 hover:text-indigo-700" : "text-slate-400 cursor-default"
                       }`}
                     >
                       <div className="font-medium">{formatNotificationMessage(n)}</div>
-                      {n.payload?.order_id && (
-                        <div className="text-xs text-slate-500">Orden #{n.payload.order_id}</div>
-                      )}
+                      {n.payload?.order_id && <div className="text-xs text-slate-500">Orden #{n.payload.order_id}</div>}
                     </button>
                     <div className="mt-2 text-right">
                       {!n.read_at && (

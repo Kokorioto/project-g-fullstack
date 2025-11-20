@@ -23,6 +23,9 @@ import DisputesPanel from './pages/DisputesPanel.jsx';
 import PublicProfile from './pages/PublicProfile.jsx';
 import Wallet from './pages/Wallet.jsx';
 import AdminPayouts from './pages/AdminPayouts.jsx';
+import Subasta from './pages/Subasta.jsx';
+import Planes from './pages/Planes.jsx';
+import RecargarSaldo from './pages/RecargarSaldo.jsx';
 
 export default function App() {
   const { user } = useAuth();
@@ -54,6 +57,9 @@ export default function App() {
         <Route path="/soporte" element={<Soporte />} />
         <Route path="/perfil-publico/:id" element={<PublicProfile />} />
         <Route path="/finanzas" element={user ? <Wallet /> : <Navigate to="/login" />} />
+        <Route path="/subasta" element={<Subasta />} />
+        <Route path="/planes" element={<Planes />} />
+        <Route path="/recargar" element={user ? <RecargarSaldo /> : <Navigate to="/login" />} />
         <Route path="*" element={<Navigate to="/" />} />
       </Routes>
     </>

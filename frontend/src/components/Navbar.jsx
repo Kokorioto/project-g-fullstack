@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useShop } from "../context/ShopContext";
@@ -11,8 +11,18 @@ const linkStyle = ({ isActive }) =>
     isActive ? "text-white bg-white/15" : "text-slate-200 hover:text-white hover:bg-white/10",
   ].join(" ");
 
+const BALANCE_KEYS = ["balance_clp", "balance", "walletBalance", "saldo", "saldo_clp"];
+const WALLET_SIM_KEY = "project-g-auction-wallet";
+const balanceFormatter = new Intl.NumberFormat("es-CL", {
+  style: "currency",
+  currency: "CLP",
+  minimumFractionDigits: 0,
+});
+
 const publicLinks = [
   { to: "/", label: "Catálogo", exact: true },
+  { to: "/subasta", label: "Subasta" },
+  { to: "/planes", label: "Planes" },
   { to: "/soporte", label: "Soporte" },
 ];
 
@@ -46,6 +56,32 @@ export default function Navbar() {
   const isAdmin = user && (user.role === "admin" || user.isSuperadmin);
   const canModerate = user && (user.role === "admin" || user.role === "moderator" || user.isSuperadmin);
 
+  const userBalance = useMemo(() => {
+    if (typeof window === "undefined") return 0;
+    let base = 0;
+    if (user) {
+      for (const key of BALANCE_KEYS) {
+        if (user[key] == null) continue;
+        const numeric = Number(user[key]);
+        if (!Number.isNaN(numeric)) {
+          base = numeric;
+          break;
+        }
+      }
+    }
+    try {
+      const stored = window.localStorage.getItem(WALLET_SIM_KEY);
+      const extra = Number(stored);
+      if (!Number.isNaN(extra)) {
+        base += extra;
+      }
+    } catch {
+      /* ignore */
+    }
+    return base;
+  }, [user]);
+  const userBalanceLabel = balanceFormatter.format(userBalance);
+
   useEffect(() => {
     const handleClick = (event) => {
       if (!menuRef.current) return;
@@ -61,28 +97,28 @@ export default function Navbar() {
   const toggleMenu = () => setMenuOpen((prev) => !prev);
 
   const initials =
-    (user?.nombre?.trim() ||
-      user?.username?.trim() ||
-      user?.email?.trim() ||
-      "")
-      .charAt(0)
-      .toUpperCase() || "G";
+    (user?.nombre?.trim() || user?.username?.trim() || user?.email?.trim() || "").charAt(0).toUpperCase() || "G";
 
   const activityLinks = [
     { to: "/dashboard", label: "Resumen general" },
     { to: "/compras", label: "Mis compras" },
     { to: "/ventas", label: "Mis ventas" },
+    { to: "/notificaciones", label: "Notificaciones" },
   ];
+
   const toolsLinks = [
     { to: "/buy-orders", label: "Órdenes de compra" },
     { to: "/publicar", label: "Publicar un artículo" },
     { to: "/finanzas", label: "Finanzas y retiros" },
     { to: "/perfil", label: "Perfil y seguridad" },
+    { to: "/planes", label: "Planes" },
   ];
+
   const supportLinks = [
     ...(isAdmin ? [{ to: "/admin", label: "Panel administrativo" }] : []),
     ...(canModerate ? [{ to: "/admin/disputas", label: "Centro de disputas" }] : []),
     ...(isAdmin ? [{ to: "/admin/retiros", label: "Pagos pendientes" }] : []),
+    { to: "/soporte", label: "Soporte" },
   ];
 
   const renderLinks = (links) =>
@@ -153,9 +189,20 @@ export default function Navbar() {
                 </button>
                 {menuOpen && (
                   <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl">
-                    <div className="border-b border-slate-100 px-4 py-3">
+                    <div className="border-b border-slate-100 px-4 py-3 space-y-1">
                       <p className="text-sm font-semibold">{user.nombre || user.username || user.email}</p>
                       <p className="text-xs text-slate-500">Rol: {user.role}</p>
+                      <div className="flex items-center justify-between text-xs text-slate-600">
+                        <span className="font-semibold">Saldo CLP</span>
+                        <span className="font-semibold text-slate-900">{userBalanceLabel}</span>
+                      </div>
+                      <Link
+                        to="/recargar"
+                        onClick={closeMenu}
+                        className="inline-flex items-center justify-center rounded-lg border border-slate-200 px-3 py-2 text-xs font-semibold text-indigo-700 hover:bg-indigo-50"
+                      >
+                        Recargar saldo
+                      </Link>
                     </div>
                     <MenuSection title="Mi actividad" links={activityLinks} onNavigate={closeMenu} />
                     <MenuSection title="Herramientas" links={toolsLinks} onNavigate={closeMenu} />
@@ -195,9 +242,26 @@ export default function Navbar() {
           <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2 overflow-x-auto">
             {renderLinks(publicLinks)}
             {user && (
-              <NavLink to="/publicar" className={linkStyle}>
-                Publicar
-              </NavLink>
+              <>
+                <NavLink to="/publicar" className={linkStyle}>
+                  Publicar
+                </NavLink>
+                <NavLink to="/finanzas" className={linkStyle}>
+                  Finanzas
+                </NavLink>
+                <NavLink to="/dashboard" className={linkStyle}>
+                  Dashboard
+                </NavLink>
+                <NavLink to="/compras" className={linkStyle}>
+                  Mis compras
+                </NavLink>
+                <NavLink to="/ventas" className={linkStyle}>
+                  Mis ventas
+                </NavLink>
+                <NavLink to="/notificaciones" className={linkStyle}>
+                  Notificaciones
+                </NavLink>
+              </>
             )}
           </div>
         </div>
