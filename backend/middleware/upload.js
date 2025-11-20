@@ -29,24 +29,45 @@ function makeStorage(subdir = 'chat') {
   });
 }
 
-const fileFilter = (_req, file, cb) => {
-  // Accept only images
-  if (/^image\//.test(file.mimetype)) return cb(null, true);
-  return cb(new Error('Solo se permiten imágenes'));
-};
+function buildFileFilter(allowedMime = [/^image\//]) {
+  return (_req, file, cb) => {
+    const accepted = allowedMime.some((rule) => {
+      if (typeof rule === 'string') return file.mimetype === rule;
+      if (rule instanceof RegExp) return rule.test(file.mimetype);
+      if (typeof rule === 'function') return rule(file);
+      return false;
+    });
+    if (accepted) return cb(null, true);
+    return cb(new Error('Tipo de archivo no permitido'));
+  };
+}
 
-export const uploadImage = multer({
-  storage: makeStorage('chat'),
-  fileFilter,
-  limits: { fileSize: 5 * 1024 * 1024 }, // 5MB
-});
-
-export function makeUpload(subdir = 'chat') {
+export function makeUpload(options = {}) {
+  if (typeof options === 'string') {
+    options = { subdir: options };
+  }
+  const {
+    subdir = 'chat',
+    allowedMime = [/^image\//],
+    maxFileSizeMB = 5,
+  } = options || {};
   return multer({
     storage: makeStorage(subdir),
-    fileFilter,
-    limits: { fileSize: 5 * 1024 * 1024 },
+    fileFilter: buildFileFilter(allowedMime),
+    limits: { fileSize: maxFileSizeMB * 1024 * 1024 },
   });
 }
+
+export const uploadImage = makeUpload();
+export const uploadDeliveryEvidence = makeUpload({
+  subdir: 'deliveries',
+  allowedMime: [
+    /^image\//,
+    /^video\/mp4$/i,
+    /^video\/quicktime$/i,
+    /^video\/webm$/i,
+  ],
+  maxFileSizeMB: 50,
+});
 
 export default uploadImage;

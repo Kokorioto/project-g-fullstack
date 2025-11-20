@@ -18,6 +18,7 @@ export function ShopProvider({ children }) {
     categories: [],
     minPrice: "",
     maxPrice: "",
+    game: "",
     sort: "newest",
     page: 1,
     limit: 24,
@@ -43,6 +44,7 @@ export function ShopProvider({ children }) {
               : undefined,
           minPrice: params.minPrice || undefined,
           maxPrice: params.maxPrice || undefined,
+          game: params.game || undefined,
           sort: params.sort,
           page: params.page,
           limit: params.limit,
@@ -72,7 +74,8 @@ export function ShopProvider({ children }) {
   }, []);
 
   const addToCart = useCallback((product) => {
-    setCartItems((prev) => [...prev, product]);
+    if (!product) return;
+    setCartItems([product]);
   }, []);
 
   const removeProduct = useCallback((productId) => {

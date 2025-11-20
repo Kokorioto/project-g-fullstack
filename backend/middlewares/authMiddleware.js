@@ -20,10 +20,13 @@ export const verifyToken = async (req, res, next) => {
     if (rows.length === 0) {
       return res.status(401).json({ message: "Credenciales inválidas" });
     }
+    const dbStatus = rows[0].status || "active";
+    const normalizedStatus = String(dbStatus).trim().toLowerCase() || "active";
+    const blockedStatuses = ["inactive", "suspended", "banned", "blocked", "disabled"];
     user.role = rows[0].role;
-    user.status = rows[0].status;
+    user.status = dbStatus;
     user.isSuperadmin = rows[0].is_superadmin;
-    if (user.status && user.status !== "active") {
+    if (normalizedStatus && blockedStatuses.includes(normalizedStatus)) {
       return res.status(403).json({ message: "Cuenta no activa" });
     }
     req.user = user;

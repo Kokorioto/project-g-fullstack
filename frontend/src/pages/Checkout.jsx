@@ -4,6 +4,7 @@ import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { createOrder as createOrderApi, webpayInit } from "../services/api";
 import { useNavigate } from "react-router-dom";
+import { navigateToWebpay } from "../utils/payments";
 
 export default function Checkout() {
   const { cartItems } = useShop();
@@ -34,8 +35,7 @@ export default function Checkout() {
       if (!listingId) throw new Error('El producto no tiene listingId');
       const { data: order } = await createOrderApi(listingId);
       const { data: init } = await webpayInit(order.id, { 'Idempotency-Key': `ck-${Date.now()}` });
-      // Redirigir a pantalla de pago con token simulado
-      navigate(`/pago?order_id=${order.id}&token=${encodeURIComponent(init.token)}`);
+      navigateToWebpay(navigate, { orderId: order.id, token: init.token, url: init.url });
     } catch (e) {
       addToast("No pudimos crear la orden", "error");
     } finally {

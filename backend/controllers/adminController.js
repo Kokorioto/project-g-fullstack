@@ -12,6 +12,7 @@ const sanitizeUserRow = (row) => ({
   status: row.status,
   is_verified: row.is_verified,
   is_superadmin: row.is_superadmin,
+  kyc_status: row.kyc_status,
   created_at: row.created_at,
 });
 
@@ -46,7 +47,7 @@ export const adminListUsers = async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      `SELECT id, nombre, email, username, role, status, is_verified, is_superadmin, created_at,
+      `SELECT id, nombre, email, username, role, status, is_verified, is_superadmin, kyc_status, created_at,
               COUNT(*) OVER() AS total
        FROM users
        ${where}
@@ -255,3 +256,68 @@ export const adminRejectVerification = async (req, res) => {
     return res.status(500).json({ message: "No se pudo rechazar" });
   }
 };
+export async function adminListPayoutRequests(req, res, next) {
+  try {
+    const { rows } = await pool.query(
+      `SELECT pr.*, COALESCE(u.nombre, u.username, u.email) AS seller_name
+       FROM payout_requests pr
+       JOIN users u ON u.id = pr.user_id
+       ORDER BY pr.created_at DESC
+       LIMIT 200`
+    );
+    return res.json(rows);
+  } catch (err) {
+    console.error('Error listando retiros', err);
+    return res.status(500).json({ message: 'No se pudo listar retiros' });
+  }
+}
+
+export async function adminUpdatePayoutStatus(req, res, next) {
+  const { id } = req.params;
+  const { status, notes } = req.body || {};
+  const allowed = new Set(['pending', 'in_review', 'paid', 'rejected']);
+  if (!allowed.has(status)) {
+    return res.status(422).json({ message: 'Estado inválido' });
+  }
+  try {
+    const current = await pool.query('SELECT * FROM payout_requests WHERE id=$1', [id]);
+    if (current.rowCount === 0) return res.status(404).json({ message: 'Retiro no existe' });
+    const update = await pool.query(
+      `UPDATE payout_requests
+       SET status=$2,
+           notes=$3,
+           reviewed_at = CASE WHEN $2 IN ('paid','rejected') THEN now() ELSE reviewed_at END,
+           reviewed_by = CASE WHEN $2 IN ('paid','rejected') THEN $4 ELSE reviewed_by END
+       WHERE id=$1 RETURNING *`,
+      [id, status, notes || null, req.user.id]
+    );
+    if (status === 'paid') {
+      try { await notify(update.rows[0].user_id, 'PAYOUT_PAID', { amount: update.rows[0].amount_clp }); } catch {}
+    }
+    return res.json(update.rows[0]);
+  } catch (err) {
+    console.error('Error actualizando retiro', err);
+    return res.status(500).json({ message: 'No se pudo actualizar el retiro' });
+  }
+}
+
+export async function adminUpdateKycStatus(req, res, next) {
+  const { id } = req.params;
+  const { status } = req.body || {};
+  const allowed = new Set(['approved', 'rejected', 'pending_review', 'not_submitted']);
+  if (!allowed.has(status)) {
+    return res.status(422).json({ message: 'Estado de KYC inválido' });
+  }
+  try {
+    const { rows } = await pool.query(
+      'UPDATE users SET kyc_status=$2, updated_at=now() WHERE id=$1 RETURNING id, nombre, kyc_status',
+      [id, status]
+    );
+    if (rows.length === 0) return res.status(404).json({ message: 'Usuario no encontrado' });
+    await logAudit(req.user?.id, 'KYC_UPDATE', 'users', id, { status });
+    return res.json(rows[0]);
+  } catch (err) {
+    console.error('Error actualizando KYC', err);
+    return res.status(500).json({ message: 'No se pudo actualizar KYC' });
+  }
+}

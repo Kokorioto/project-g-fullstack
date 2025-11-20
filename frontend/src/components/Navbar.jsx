@@ -1,8 +1,9 @@
-﻿import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useShop } from "../context/ShopContext";
 import CartDrawer from "./cart/CartDrawer";
+import NotificationBell from "./NotificationBell.jsx";
 
 const linkStyle = ({ isActive }) =>
   [
@@ -10,10 +11,86 @@ const linkStyle = ({ isActive }) =>
     isActive ? "text-white bg-white/15" : "text-slate-200 hover:text-white hover:bg-white/10",
   ].join(" ");
 
+const publicLinks = [
+  { to: "/", label: "Catálogo", exact: true },
+  { to: "/soporte", label: "Soporte" },
+];
+
+const MenuSection = ({ title, links, onNavigate }) => {
+  if (!links || links.length === 0) return null;
+  return (
+    <div className="px-2 py-2">
+      <p className="px-2 text-[0.65rem] font-semibold uppercase tracking-wide text-slate-400">{title}</p>
+      <div className="mt-1 flex flex-col">
+        {links.map((link) => (
+          <Link
+            key={link.to}
+            to={link.to}
+            onClick={onNavigate}
+            className="rounded-lg px-2 py-1.5 text-sm text-slate-700 hover:bg-slate-100"
+          >
+            {link.label}
+          </Link>
+        ))}
+      </div>
+    </div>
+  );
+};
+
 export default function Navbar() {
   const { user, logout } = useAuth();
   const { cartItems } = useShop();
   const [openCart, setOpenCart] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef(null);
+  const isAdmin = user && (user.role === "admin" || user.isSuperadmin);
+  const canModerate = user && (user.role === "admin" || user.role === "moderator" || user.isSuperadmin);
+
+  useEffect(() => {
+    const handleClick = (event) => {
+      if (!menuRef.current) return;
+      if (!menuRef.current.contains(event.target)) {
+        setMenuOpen(false);
+      }
+    };
+    window.addEventListener("mousedown", handleClick);
+    return () => window.removeEventListener("mousedown", handleClick);
+  }, []);
+
+  const closeMenu = () => setMenuOpen(false);
+  const toggleMenu = () => setMenuOpen((prev) => !prev);
+
+  const initials =
+    (user?.nombre?.trim() ||
+      user?.username?.trim() ||
+      user?.email?.trim() ||
+      "")
+      .charAt(0)
+      .toUpperCase() || "G";
+
+  const activityLinks = [
+    { to: "/dashboard", label: "Resumen general" },
+    { to: "/compras", label: "Mis compras" },
+    { to: "/ventas", label: "Mis ventas" },
+  ];
+  const toolsLinks = [
+    { to: "/buy-orders", label: "Órdenes de compra" },
+    { to: "/publicar", label: "Publicar un artículo" },
+    { to: "/finanzas", label: "Finanzas y retiros" },
+    { to: "/perfil", label: "Perfil y seguridad" },
+  ];
+  const supportLinks = [
+    ...(isAdmin ? [{ to: "/admin", label: "Panel administrativo" }] : []),
+    ...(canModerate ? [{ to: "/admin/disputas", label: "Centro de disputas" }] : []),
+    ...(isAdmin ? [{ to: "/admin/retiros", label: "Pagos pendientes" }] : []),
+  ];
+
+  const renderLinks = (links) =>
+    links.map((link) => (
+      <NavLink key={link.to} to={link.to} end={link.exact} className={linkStyle}>
+        {link.label}
+      </NavLink>
+    ));
 
   return (
     <>
@@ -26,43 +103,11 @@ export default function Navbar() {
               </span>
               <span>Project G</span>
             </Link>
-            <div className="hidden md:flex items-center gap-1">
-              <NavLink to="/" end className={linkStyle}>
-                Catalogo
-              </NavLink>
-              <NavLink to="/soporte" className={linkStyle}>
-                Soporte
-              </NavLink>
-              <NavLink to="/dashboard" className={linkStyle}>
-                Dashboard
-              </NavLink>
-              <NavLink to="/compras" className={linkStyle}>
-                Mis compras
-              </NavLink>
-              <NavLink to="/ventas" className={linkStyle}>
-                Mis ventas
-              </NavLink>
-              <NavLink to="/notificaciones" className={linkStyle}>
-                Notificaciones
-              </NavLink>
-              {user && (user.role === "admin" || user.isSuperadmin) && (
-                <NavLink to="/admin" className={linkStyle}>
-                  Admin
-                </NavLink>
-              )}
-              <NavLink to="/perfil" className={linkStyle}>
-                Perfil
-              </NavLink>
-            </div>
+            <div className="hidden md:flex items-center gap-1">{renderLinks(publicLinks)}</div>
           </div>
 
           <div className="flex items-center gap-3">
-            {user && (
-              <div className="hidden sm:flex items-center text-sm text-slate-200 mr-2">
-                <span className="opacity-70 mr-1">Hola,</span>
-                <span className="font-semibold">{user.nombre || user.username || user.email}</span>
-              </div>
-            )}
+            {user && <NotificationBell />}
             <button
               type="button"
               onClick={() => setOpenCart(true)}
@@ -75,24 +120,65 @@ export default function Navbar() {
                 </span>
               )}
             </button>
-            <Link
-              to="/publicar"
-              className="hidden sm:inline-flex items-center rounded-lg bg-indigo-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-400 transition-colors"
-            >
-              Publicar
-            </Link>
-            {user ? (
-              <button
-                type="button"
-                onClick={logout}
-                className="rounded-lg border border-white/20 px-3 py-2 text-sm font-medium text-slate-200 hover:bg-white/10 hover:text-white transition-colors"
+            {user && (
+              <Link
+                to="/publicar"
+                className="hidden sm:inline-flex items-center rounded-lg bg-indigo-500 px-4 py-2 text-sm font-semibold text-white shadow-sm hover:bg-indigo-400 transition-colors"
               >
-                Cerrar sesion
-              </button>
+                Publicar
+              </Link>
+            )}
+            {user ? (
+              <div className="relative" ref={menuRef}>
+                <button
+                  type="button"
+                  onClick={toggleMenu}
+                  className="inline-flex items-center gap-2 rounded-full border border-white/20 px-2 py-1 text-sm font-medium text-slate-200 hover:bg-white/10"
+                >
+                  <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/20 text-base font-semibold">
+                    {initials}
+                  </span>
+                  <svg
+                    xmlns="http://www.w3.org/2000/svg"
+                    className={`h-4 w-4 transition ${menuOpen ? "rotate-180" : ""}`}
+                    viewBox="0 0 20 20"
+                    fill="currentColor"
+                  >
+                    <path
+                      fillRule="evenodd"
+                      d="M5.23 7.21a.75.75 0 011.06.02L10 11.17l3.71-3.94a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z"
+                      clipRule="evenodd"
+                    />
+                  </svg>
+                </button>
+                {menuOpen && (
+                  <div className="absolute right-0 z-50 mt-2 w-72 rounded-2xl border border-slate-200 bg-white text-slate-800 shadow-2xl">
+                    <div className="border-b border-slate-100 px-4 py-3">
+                      <p className="text-sm font-semibold">{user.nombre || user.username || user.email}</p>
+                      <p className="text-xs text-slate-500">Rol: {user.role}</p>
+                    </div>
+                    <MenuSection title="Mi actividad" links={activityLinks} onNavigate={closeMenu} />
+                    <MenuSection title="Herramientas" links={toolsLinks} onNavigate={closeMenu} />
+                    <MenuSection title="Soporte / Staff" links={supportLinks} onNavigate={closeMenu} />
+                    <div className="border-t border-slate-100 px-4 py-3">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          closeMenu();
+                          logout();
+                        }}
+                        className="w-full rounded-lg border border-slate-200 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                      >
+                        Cerrar sesión
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
             ) : (
               <>
                 <NavLink to="/login" className={linkStyle}>
-                  Iniciar sesion
+                  Iniciar sesión
                 </NavLink>
                 <Link
                   to="/register"
@@ -107,35 +193,12 @@ export default function Navbar() {
 
         <div className="md:hidden border-t border-white/10 bg-slate-900/60 backdrop-blur">
           <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2 overflow-x-auto">
-            <NavLink to="/" end className={linkStyle}>
-              Catalogo
-            </NavLink>
-            <NavLink to="/soporte" className={linkStyle}>
-              Soporte
-            </NavLink>
-            <NavLink to="/publicar" className={linkStyle}>
-              Publicar
-            </NavLink>
-            <NavLink to="/dashboard" className={linkStyle}>
-              Dashboard
-            </NavLink>
-            <NavLink to="/compras" className={linkStyle}>
-              Mis compras
-            </NavLink>
-            <NavLink to="/ventas" className={linkStyle}>
-              Mis ventas
-            </NavLink>
-            <NavLink to="/notificaciones" className={linkStyle}>
-              Notificaciones
-            </NavLink>
-            {user && (user.role === "admin" || user.isSuperadmin) && (
-              <NavLink to="/admin" className={linkStyle}>
-                Admin
+            {renderLinks(publicLinks)}
+            {user && (
+              <NavLink to="/publicar" className={linkStyle}>
+                Publicar
               </NavLink>
             )}
-            <NavLink to="/perfil" className={linkStyle}>
-              Perfil
-            </NavLink>
           </div>
         </div>
       </nav>

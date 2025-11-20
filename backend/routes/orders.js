@@ -1,7 +1,20 @@
 import express from 'express';
 import { verifyToken } from '../middlewares/authMiddleware.js';
+import { requireRole } from '../middlewares/roleMiddleware.js';
 import { rateLimit } from '../middleware/rateLimit.js';
-import { createOrder, deliverOrder, confirmOrder, openDispute, listMyOrders, listMySales } from '../controllers/orderController.js';
+import { uploadDeliveryEvidence } from '../middleware/upload.js';
+import {
+  createOrder,
+  startDelivery,
+  deliverOrder,
+  confirmOrder,
+  releaseOrderFunds,
+  openDispute,
+  getOrderDetail,
+  listMyOrders,
+  listMySales,
+  rateOrder,
+} from '../controllers/orderController.js';
 
 const router = express.Router();
 
@@ -11,9 +24,13 @@ router.get('/mine', listMyOrders);
 router.get('/sales', listMySales);
 
 router.post('/', createOrder);
-router.post('/:id/deliver', deliverOrder);
+router.get('/:id', getOrderDetail);
+router.post('/:id/start-delivery', startDelivery);
+router.post('/:id/deliver', uploadDeliveryEvidence.array('evidence', 20), deliverOrder);
 router.post('/:id/confirm', confirmOrder);
 router.post('/:id/dispute', openDispute);
+router.post('/:id/rate', rateOrder);
+router.post('/:id/release', requireRole('admin', 'moderator'), releaseOrderFunds);
 
 // opcional: proteger más
 router.post('/:id/pay', rateLimit({ windowMs: 60_000, max: 10 }), (_req,_res)=>{ /* legacy-pay simulado si existe */ });
