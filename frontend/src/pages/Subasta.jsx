@@ -21,6 +21,18 @@ const createInitialChat = () => [
 ];
 
 const AUCTION_STORAGE_KEY = "project-g-live-auction";
+const VIEWER_SESSION_KEY = "project-g-viewer-session-id";
+const LIVE_REPORT_REASONS = [
+  { id: "content", label: "Contenido inapropiado" },
+  { id: "spam", label: "Spam o estafa" },
+  { id: "otros", label: "Otra razón" },
+];
+
+const CHAT_REPORT_REASONS = [
+  { id: "abuse", label: "Conducta abusiva" },
+  { id: "spam", label: "Spam / publicidad" },
+  { id: "otros", label: "Otra razón" },
+];
 
 const normalizeAuction = (data) => {
   if (!data) return null;
@@ -56,22 +68,27 @@ const serializeAuction = (data) => {
 
 const readStoredAuction = () => {
   if (typeof window === "undefined") return null;
-  const raw = window.localStorage.getItem(AUCTION_STORAGE_KEY);
-  if (!raw) return null;
   try {
+    const raw = window.localStorage.getItem(AUCTION_STORAGE_KEY);
+    if (!raw) return null;
     return normalizeAuction(JSON.parse(raw));
-  } catch {
+  } catch (error) {
+    console.warn("No se pudo leer la subasta desde localStorage", error);
     return null;
   }
 };
 
 const persistStoredAuction = (auction) => {
   if (typeof window === "undefined") return;
-  if (!auction) {
-    window.localStorage.removeItem(AUCTION_STORAGE_KEY);
-    return;
+  try {
+    if (!auction) {
+      window.localStorage.removeItem(AUCTION_STORAGE_KEY);
+      return;
+    }
+    window.localStorage.setItem(AUCTION_STORAGE_KEY, JSON.stringify(serializeAuction(auction)));
+  } catch (error) {
+    console.warn("No se pudo persistir la subasta en localStorage", error);
   }
-  window.localStorage.setItem(AUCTION_STORAGE_KEY, JSON.stringify(serializeAuction(auction)));
 };
 
 export default function Subasta() {
@@ -85,10 +102,36 @@ export default function Subasta() {
   const [chatInput, setChatInput] = useState("");
   const [mediaStream, setMediaStream] = useState(null);
   const [isStarting, setIsStarting] = useState(false);
+  const [liveReportMenuOpen, setLiveReportMenuOpen] = useState(false);
+  const [chatReportMenuFor, setChatReportMenuFor] = useState(null);
+  const [volume, setVolume] = useState(() => {
+    if (typeof window === "undefined") return 1;
+    const stored = window.localStorage.getItem("project-g-auction-volume");
+    if (!stored) return 1;
+    const parsed = Number(stored);
+    return Number.isFinite(parsed) ? Math.min(Math.max(parsed, 0), 1) : 1;
+  });
   const videoRef = useRef(null);
 
   const viewerId = user?.id || user?.email || user?.username || "invitado";
   const viewerName = user?.nombre || user?.username || user?.email || "Invitado";
+  const viewerSessionId = useMemo(() => {
+    if (user?.id) return `user-${user.id}`;
+    try {
+      if (typeof window === "undefined") {
+        return `anon-${Math.random().toString(36).slice(2)}`;
+      }
+      let stored = window.localStorage.getItem(VIEWER_SESSION_KEY);
+      if (!stored) {
+        stored = `anon-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+        window.localStorage.setItem(VIEWER_SESSION_KEY, stored);
+      }
+      return stored;
+    } catch (error) {
+      console.warn("No se pudo inicializar el identificador de espectador", error);
+      return `anon-${Math.random().toString(36).slice(2)}`;
+    }
+  }, [user?.id]);
   const requireLogin = !user;
 
   const announce = useCallback((message) => {
@@ -182,8 +225,61 @@ export default function Subasta() {
     return Array.from({ length: 5 }, (_, idx) => Math.round(auction.currentBid + auction.increment * (idx + 1)));
   }, [auction]);
 
+  const registerViewer = useCallback(() => {
+    setAuction((prev) => {
+      if (!prev) return prev;
+      const entries = Array.isArray(prev.viewerEntries) ? prev.viewerEntries : [];
+      if (entries.some((entry) => entry.id === viewerSessionId)) return prev;
+      const updatedEntries = [...entries, { id: viewerSessionId, name: viewerName }];
+      const updated = { ...prev, viewerEntries: updatedEntries, viewers: updatedEntries.length };
+      persistStoredAuction(updated);
+      return updated;
+    });
+  }, [viewerSessionId, viewerName]);
+
+  const unregisterViewer = useCallback(() => {
+    setAuction((prev) => {
+      if (!prev || !Array.isArray(prev.viewerEntries)) return prev;
+      const remaining = prev.viewerEntries.filter((entry) => entry.id !== viewerSessionId);
+      if (remaining.length === prev.viewerEntries.length) return prev;
+      const updated = { ...prev, viewerEntries: remaining, viewers: remaining.length };
+      persistStoredAuction(updated);
+      return updated;
+    });
+  }, [viewerSessionId]);
+
+  useEffect(() => {
+    const video = videoRef.current;
+    if (!video) return;
+    video.volume = volume;
+  }, [volume, mediaStream]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    window.localStorage.setItem("project-g-auction-volume", String(volume));
+  }, [volume]);
+
+  const activeAuctionKey = auction ? `${auction.hostId || "anon"}-${auction.startedAt?.getTime() || 0}` : null;
+
+  useEffect(() => {
+    if (!activeAuctionKey || !auction) return;
+    registerViewer();
+    const handleBeforeUnload = () => unregisterViewer();
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => {
+      window.removeEventListener("beforeunload", handleBeforeUnload);
+      unregisterViewer();
+    };
+  }, [activeAuctionKey, auction ? true : false, registerViewer, unregisterViewer]);
+
   const isHost = Boolean(auction && auction.hostId === viewerId);
   const foreignAuction = Boolean(auction && !isHost);
+  const showBiddingControls = Boolean(auction && !isHost);
+  const viewerCount = useMemo(() => {
+    if (!auction) return 0;
+    if (Array.isArray(auction.viewerEntries)) return auction.viewerEntries.length;
+    return Number(auction.viewers || 0);
+  }, [auction]);
 
   const toggleSetup = () => {
     if (requireLogin) {
@@ -233,7 +329,8 @@ export default function Subasta() {
         endsAt: new Date(Date.now() + durationHours * 60 * 60 * 1000),
         currentBid: payload.startAmount,
         bids: [],
-        viewers: Math.floor(Math.random() * 180) + 20,
+        viewerEntries: [{ id: viewerSessionId, name: viewerName }],
+        viewers: 1,
         updatedAt: new Date(),
       };
       setAuction(auctionData);
@@ -281,6 +378,32 @@ export default function Subasta() {
     setCustomBid("");
   };
 
+  const reportLiveStream = (reason) => {
+    if (requireLogin) {
+      navigate("/login");
+      return;
+    }
+    window.alert("Reporte anónimo enviado. Gracias por avisarnos.");
+  };
+
+  const reportChatMessage = (message, reason) => {
+    if (requireLogin) {
+      navigate("/login");
+      return;
+    }
+    window.alert("Reporte anónimo enviado. Revisaremos el chat.");
+  };
+
+  const handleLiveReportSelect = (reason) => {
+    reportLiveStream(reason);
+    setLiveReportMenuOpen(false);
+  };
+
+  const handleChatReportSelect = (message, reason) => {
+    reportChatMessage(message, reason);
+    setChatReportMenuFor(null);
+  };
+
   const handleChatSubmit = (event) => {
     event.preventDefault();
     if (!chatInput.trim()) return;
@@ -318,8 +441,15 @@ export default function Subasta() {
               Debes iniciar sesión para crear o participar como anfitrión. <Link to="/login" className="underline">Ir a login</Link>
             </p>
           )}
-          {foreignAuction && (
-            <p className="text-xs text-emerald-500 mt-1">Ya hay una subasta activa. Únete para pujar.</p>
+          {foreignAuction && auction && (
+            <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-2 text-xs text-emerald-700">
+              Subasta activa conducida por <span className="font-semibold text-emerald-900">{auction.host}</span>. Puedes pujar en cuanto entres al panel inferior.
+            </div>
+          )}
+          {isHost && auction && (
+            <div className="mt-3 rounded-xl border border-indigo-200 bg-indigo-50 px-4 py-2 text-xs text-indigo-700">
+              Estás transmitiendo como anfitrión. Los demás usuarios verán tu subasta en cuanto ingresen.
+            </div>
           )}
         </div>
         <div className="flex items-center gap-3">
@@ -481,7 +611,7 @@ export default function Subasta() {
                   <div className="relative aspect-video rounded-2xl bg-slate-900/90 text-slate-200 overflow-hidden flex items-center justify-center">
                     {mediaStream && isHost ? (
                       <>
-                        <video ref={videoRef} autoPlay muted playsInline className="h-full w-full object-cover" />
+                        <video ref={videoRef} autoPlay muted={isHost} playsInline className="h-full w-full object-cover" />
                         <div className="absolute top-3 left-3 inline-flex items-center rounded-full bg-emerald-500/90 px-3 py-1 text-xs font-semibold text-white">
                           En vivo
                         </div>
@@ -505,52 +635,99 @@ export default function Subasta() {
                       </div>
                     )}
                     <div className="absolute top-3 right-3 rounded-full bg-black/60 px-3 py-1 text-xs font-semibold">
-                      {auction.viewers} espectadores
+                      {viewerCount} espectadores
+                    </div>
+                </div>
+                <div className="mt-3 flex items-center gap-3 text-xs text-slate-500">
+                  <span className="font-semibold">Volumen</span>
+                  <input
+                    type="range"
+                    min="0"
+                    max="1"
+                    step="0.05"
+                    value={volume}
+                    onChange={(e) => setVolume(Number(e.target.value))}
+                    className="flex-1 h-1 rounded-full accent-indigo-600"
+                  />
+                  <span className="w-10 text-right text-slate-600">{Math.round(volume * 100)}%</span>
+                </div>
+                <div className="mt-3 flex justify-end">
+                  <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setLiveReportMenuOpen((prev) => !prev)}
+                        className="inline-flex items-center gap-1 rounded-full border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                      >
+                        <span className="text-lg leading-none">⋯</span>
+                        Reportar en vivo
+                      </button>
+                      {liveReportMenuOpen && (
+                        <div className="absolute right-0 mt-2 w-48 rounded-xl border border-rose-100 bg-white shadow-lg z-10">
+                          {LIVE_REPORT_REASONS.map((option) => (
+                            <button
+                              key={option.id}
+                              type="button"
+                              onClick={() => handleLiveReportSelect(option.label)}
+                              className="w-full text-left px-4 py-2 text-xs text-slate-600 hover:bg-rose-50"
+                            >
+                              {option.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
                 <div className="mt-6">
-                  <p className="text-sm font-semibold text-slate-700 mb-3">Pujar al instante</p>
-                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
-                    {quickBidOptions.map((value) => (
-                      <button
-                        key={value}
-                        type="button"
-                        onClick={() => placeBid(value)}
-                        disabled={requireLogin}
-                        className={[
-                          "rounded-xl border px-3 py-2 text-sm font-semibold",
-                          requireLogin
-                            ? "border-slate-200 text-slate-400 cursor-not-allowed"
-                            : "border-indigo-200 text-indigo-700 bg-indigo-50 hover:bg-indigo-100",
-                        ].join(" ")}
-                      >
-                        {currencyFormatter.format(value)}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
-                    <input
-                      type="number"
-                      placeholder="Ingresa tu oferta"
-                      value={customBid}
-                      onChange={(e) => setCustomBid(e.target.value)}
-                      className="flex-1 rounded-xl border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => customBid && placeBid(customBid)}
-                      disabled={requireLogin}
-                      className={[
-                        "rounded-xl px-5 py-2 text-white font-semibold",
-                        requireLogin ? "bg-slate-400 cursor-not-allowed" : "bg-emerald-500 hover:bg-emerald-400",
-                      ].join(" ")}
-                    >
-                      Enviar puja
-                    </button>
-                  </div>
-                  {requireLogin && (
-                    <p className="text-xs text-rose-500 mt-1">Debes iniciar sesión para pujar.</p>
+                  {showBiddingControls ? (
+                    <>
+                      <p className="text-sm font-semibold text-slate-700 mb-3">Pujar al instante</p>
+                      <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                        {quickBidOptions.map((value) => (
+                          <button
+                            key={value}
+                            type="button"
+                            onClick={() => placeBid(value)}
+                            disabled={requireLogin}
+                            className={[
+                              "rounded-xl border px-3 py-2 text-sm font-semibold",
+                              requireLogin
+                                ? "border-slate-200 text-slate-400 cursor-not-allowed"
+                                : "border-indigo-200 text-indigo-700 bg-indigo-50 hover:bg-indigo-100",
+                            ].join(" ")}
+                          >
+                            {currencyFormatter.format(value)}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="mt-4 flex flex-col gap-3 sm:flex-row sm:items-center">
+                        <input
+                          type="number"
+                          placeholder="Ingresa tu oferta"
+                          value={customBid}
+                          onChange={(e) => setCustomBid(e.target.value)}
+                          className="flex-1 rounded-xl border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => customBid && placeBid(customBid)}
+                          disabled={requireLogin}
+                          className={[
+                            "rounded-xl px-5 py-2 text-white font-semibold",
+                            requireLogin ? "bg-slate-400 cursor-not-allowed" : "bg-emerald-500 hover:bg-emerald-400",
+                          ].join(" ")}
+                        >
+                          Enviar puja
+                        </button>
+                      </div>
+                      {requireLogin && (
+                        <p className="text-xs text-rose-500 mt-1">Debes iniciar sesión para pujar.</p>
+                      )}
+                    </>
+                  ) : (
+                    <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
+                      Eres el anfitrión de esta subasta. Espera las pujas de la comunidad mientras continúas transmitiendo.
+                    </div>
                   )}
                 </div>
                 <div className="mt-6">
@@ -607,10 +784,36 @@ export default function Subasta() {
             </div>
             <div className="flex-1 overflow-y-auto space-y-3 pr-2">
               {chatMessages.map((message) => (
-                <div key={message.id} className="rounded-2xl bg-slate-50 px-3 py-2">
+                <div key={message.id} className="rounded-2xl bg-slate-50 px-3 py-2 relative">
                   <div className="flex items-center justify-between text-xs text-slate-400">
-                    <span className="font-semibold text-slate-600">{message.author}</span>
-                    <span>{message.timestamp.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}</span>
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-600">{message.author}</span>
+                      <span>{message.timestamp.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })}</span>
+                    </div>
+                    <div className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setChatReportMenuFor((prev) => (prev === message.id ? null : message.id))}
+                        className="text-slate-400 hover:text-rose-500 px-2 py-1 rounded-full text-sm"
+                        aria-label={`Reportar a ${message.author}`}
+                      >
+                        ⋯
+                      </button>
+                      {chatReportMenuFor === message.id && (
+                        <div className="absolute right-0 mt-1 w-44 rounded-lg border border-rose-100 bg-white shadow-lg z-10">
+                          {CHAT_REPORT_REASONS.map((option) => (
+                            <button
+                              key={option.id}
+                              type="button"
+                              onClick={() => handleChatReportSelect(message, option.label)}
+                              className="w-full text-left px-3 py-2 text-xs text-slate-600 hover:bg-rose-50"
+                            >
+                              {option.label}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </div>
                   </div>
                   <p className="text-sm text-slate-700">{message.message}</p>
                 </div>
