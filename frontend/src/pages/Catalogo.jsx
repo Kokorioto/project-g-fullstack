@@ -14,6 +14,20 @@ const formatCurrency = new Intl.NumberFormat("es-CL", {
 const buildPlaceholderImage = (category) =>
   `https://source.unsplash.com/featured/400x300?${encodeURIComponent(`${category} gaming`)}`;
 
+const getAuctionPreview = (auction) => {
+  const fromApi = auction.preview_image || auction.previewImage;
+  if (fromApi) return fromApi;
+  if (typeof window !== "undefined" && auction.id) {
+    const stored = window.localStorage.getItem(`auction-preview-${auction.id}`);
+    if (stored) return stored;
+  }
+  const keywords =
+    auction.stream_mode === "camera" || auction.streamMode === "camera"
+      ? "camera streaming"
+      : "screen share gaming";
+  return buildPlaceholderImage(keywords);
+};
+
 export default function Catalogo() {
   const { products, fetchProducts, isLoadingProducts, meta, productFilters } = useShop();
   const [searchQuery, setSearchQuery] = useState(productFilters.search);
@@ -134,7 +148,7 @@ export default function Catalogo() {
   };
 
   const auctionCard = (auction) => {
-    const thumb = buildPlaceholderImage("live streaming");
+    const thumb = getAuctionPreview(auction);
     return (
       <Link
         to="/subasta"

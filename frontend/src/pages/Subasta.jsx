@@ -1,11 +1,14 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import {
-  startAuction as startAuctionApi,
+  closeAuction as closeAuctionApi,
   listAuctions,
   placeBid as placeBidApi,
-  closeAuction as closeAuctionApi,
+  startAuction as startAuctionApi,
+  setAuctionPreview as setAuctionPreviewApi,
+  enterAuctionView,
+  leaveAuctionView,
 } from "../services/api";
 
 const currencyFormatter = new Intl.NumberFormat("es-CL", {
@@ -35,6 +38,7 @@ const adaptAuction = (raw) => {
     endsAt: raw.ends_at ? new Date(raw.ends_at) : raw.endsAt ? new Date(raw.endsAt) : null,
     startedAt: raw.started_at ? new Date(raw.started_at) : raw.startedAt ? new Date(raw.startedAt) : new Date(),
     viewerCount: Number(raw.viewer_count ?? raw.viewers ?? 0),
+    previewImage: raw.preview_image || raw.previewImage || null,
     bids: Array.isArray(raw.bids)
       ? raw.bids.map((b) => ({
           ...b,
@@ -47,8 +51,31 @@ const adaptAuction = (raw) => {
 
 const initialChat = [
   { id: 1, author: "Sistema", message: "La sala de subastas está lista para comenzar.", timestamp: new Date() },
-  { id: 2, author: "Moderador", message: "Recuerda respetar el incremento mínimo y mantener el chat cordial.", timestamp: new Date() },
+  {
+    id: 2,
+    author: "Moderador",
+    message: "Recuerda respetar el incremento mínimo y mantener el chat cordial.",
+    timestamp: new Date(),
+  },
 ];
+
+const getStoredPreview = (auctionId) => {
+  if (typeof window === "undefined" || !auctionId) return null;
+  try {
+    return window.localStorage.getItem(`auction-preview-${auctionId}`);
+  } catch {
+    return null;
+  }
+};
+
+const storePreview = (auctionId, value) => {
+  if (typeof window === "undefined" || !auctionId || !value) return;
+  try {
+    window.localStorage.setItem(`auction-preview-${auctionId}`, value);
+  } catch {
+    /* ignore */
+  }
+};
 
 function Countdown({ endsAt }) {
   const [now, setNow] = useState(Date.now());
@@ -74,6 +101,8 @@ function Countdown({ endsAt }) {
 export default function Subasta() {
   const { user } = useAuth();
   const navigate = useNavigate();
+  const videoRef = useRef(null);
+
   const [setup, setSetup] = useState(defaultSetup);
   const [auction, setAuction] = useState(null);
   const [chatMessages, setChatMessages] = useState(initialChat);
@@ -82,10 +111,18 @@ export default function Subasta() {
   const [isStarting, setIsStarting] = useState(false);
   const [isFinishing, setIsFinishing] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [stream, setStream] = useState(null);
+  const [streamError, setStreamError] = useState("");
+  const [previewImage, setPreviewImage] = useState(null);
+  const [isStreamMuted, setIsStreamMuted] = useState(false);
+  const [volume, setVolume] = useState(0.75);
+  const [isStreamLoading, setIsStreamLoading] = useState(false);
+  const [hasTriedStream, setHasTriedStream] = useState(false);
 
   const viewerName = user?.nombre || user?.username || user?.email || "Invitado";
   const viewerId = user?.id || viewerName;
   const requireLogin = !user;
+  const isHost = !!auction && auction.hostId === viewerId;
 
   const loadLiveAuction = async () => {
     setLoading(true);
@@ -108,6 +145,113 @@ export default function Subasta() {
     loadLiveAuction();
   }, []);
 
+  useEffect(() => {
+    if (!auction?.id) return;
+    const storedPreview = getStoredPreview(auction.id);
+    setPreviewImage(auction.previewImage || storedPreview || null);
+  }, [auction?.id, auction?.previewImage]);
+
+  useEffect(() => {
+    if (!videoRef.current) return;
+    if (videoRef.current.srcObject !== stream) {
+      videoRef.current.srcObject = stream || null;
+    }
+    videoRef.current.muted = isStreamMuted;
+    videoRef.current.volume = isStreamMuted ? 0 : volume;
+    if (stream) {
+      videoRef.current.play().catch(() => {});
+    }
+  }, [isStreamMuted, volume, stream]);
+
+  useEffect(
+    () => () => {
+      if (stream) {
+        stream.getTracks().forEach((t) => t.stop());
+      }
+    },
+    [stream]
+  );
+
+  const stopStream = () => {
+    if (stream) {
+      stream.getTracks().forEach((t) => t.stop());
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+    setStream(null);
+    setIsStreamLoading(false);
+  };
+
+  const capturePreview = async (sendToApi = false) => {
+    const video = videoRef.current;
+    if (!video || video.readyState < 2) return null;
+    const canvas = document.createElement("canvas");
+    const width = video.videoWidth || 640;
+    const height = video.videoHeight || 360;
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return null;
+    ctx.drawImage(video, 0, 0, width, height);
+    const dataUrl = canvas.toDataURL("image/jpeg", 0.72);
+    setPreviewImage(dataUrl);
+    if (auction?.id) {
+      setAuction((prev) => (prev ? { ...prev, previewImage: dataUrl } : prev));
+      storePreview(auction.id, dataUrl);
+      if (sendToApi) {
+        try {
+          await setAuctionPreviewApi(auction.id, dataUrl);
+        } catch (err) {
+          console.warn("No se pudo enviar la previsualización de la subasta", err?.message || err);
+        }
+      }
+    }
+    return dataUrl;
+  };
+
+  const startLocalStream = async (mode = setup.streamMode) => {
+    if (typeof navigator === "undefined" || !navigator.mediaDevices) {
+      setStreamError("Tu navegador no soporta compartir pantalla o cámara.");
+      throw new Error("No hay soporte de captura multimedia.");
+    }
+    setIsStreamLoading(true);
+    setStreamError("");
+    try {
+      const constraints = { video: true, audio: true };
+      const mediaStream =
+        mode === "camera"
+          ? await navigator.mediaDevices.getUserMedia(constraints)
+          : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
+
+      stopStream();
+      setStream(mediaStream);
+      setHasTriedStream(true);
+      if (videoRef.current) {
+        videoRef.current.srcObject = mediaStream;
+        videoRef.current.muted = true;
+        videoRef.current.volume = 0;
+        videoRef.current.play().catch(() => {});
+      }
+      setSetup((prev) => ({ ...prev, streamMode: mode }));
+      setAuction((prev) => (prev ? { ...prev, streamMode: mode } : prev));
+      setTimeout(() => capturePreview(true), 200);
+    } catch (err) {
+      setStreamError(err?.message || "No pudimos iniciar la transmisión.");
+      throw err;
+    } finally {
+      setIsStreamLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!auction || !isHost) return;
+    if (stream || isStreamLoading) return;
+    if (!hasTriedStream) {
+      startLocalStream(auction.streamMode || setup.streamMode).catch(() => {});
+    }
+  }, [auction, isHost, stream, isStreamLoading, hasTriedStream, setup.streamMode]);
+
   const startAuction = async () => {
     if (requireLogin) {
       navigate("/login");
@@ -117,20 +261,29 @@ export default function Subasta() {
     setIsStarting(true);
     try {
       const durationHours = Math.min(5, Math.max(0.25, Number(setup.duration) || 0));
+      if (!stream) {
+        await startLocalStream(setup.streamMode);
+      }
+      const snapshot = await capturePreview();
       const payload = {
         start_amount: Math.max(1000, Number(setup.startAmount) || 0),
         increment: Math.max(500, Number(setup.increment) || 0),
         duration_hours: durationHours,
         stream_mode: setup.streamMode,
+        preview_image: snapshot || null,
       };
       const { data } = await startAuctionApi(payload);
-      setAuction(adaptAuction(data.auction || data));
+      const nextAuction = adaptAuction(data.auction || data);
+      setAuction(nextAuction);
+      setHasTriedStream(false);
       setChatMessages([
         ...initialChat,
         {
           id: Date.now(),
           author: "Sistema",
-          message: `${viewerName} inició una subasta en vivo con inicio en ${currencyFormatter.format(payload.start_amount)}.`,
+          message: `${viewerName} inició una subasta en vivo con inicio en ${currencyFormatter.format(
+            payload.start_amount
+          )}.`,
           timestamp: new Date(),
         },
       ]);
@@ -146,6 +299,7 @@ export default function Subasta() {
     setIsFinishing(true);
     try {
       if (auction.id) await closeAuctionApi(auction.id);
+      stopStream();
       setAuction(null);
       setChatMessages((prev) => [
         ...prev,
@@ -163,7 +317,7 @@ export default function Subasta() {
       navigate("/login");
       return;
     }
-    if (!auction) return;
+    if (!auction || isHost) return;
     const parsed = Math.round(Number(amount) || 0);
     if (!parsed || parsed < auction.currentBid + auction.increment) {
       window.alert("La puja debe ser mayor o igual al mínimo permitido.");
@@ -198,9 +352,53 @@ export default function Subasta() {
   const quickBids = useMemo(() => {
     if (!auction) return [];
     return Array.from({ length: 4 }, (_, idx) =>
-      Math.round(auction.currentBid + auction.increment * (idx + 1))
+      Math.round((auction.currentBid || 0) + (auction.increment || 0) * (idx + 1))
     );
   }, [auction]);
+
+  const handleVolumeDown = () => {
+    setIsStreamMuted(false);
+    setVolume((prev) => Math.max(0, Math.round((prev - 0.2) * 100) / 100));
+  };
+
+  const livePlaceholder =
+    auction?.streamMode === "camera"
+      ? "El anfitrión está usando su cámara en directo."
+      : "El anfitrión está compartiendo su pantalla en directo.";
+
+  useEffect(() => {
+    if (!auction?.id) return;
+    if (isHost) return;
+    let active = true;
+    enterAuctionView(auction.id)
+      .then((res) => {
+        const count = res?.data?.viewer_count;
+        if (Number.isFinite(count)) {
+          setAuction((prev) => (prev ? { ...prev, viewerCount: count } : prev));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      if (active)
+        leaveAuctionView(auction.id)
+          .then((res) => {
+            const count = res?.data?.viewer_count;
+            if (Number.isFinite(count)) {
+              setAuction((prev) => (prev ? { ...prev, viewerCount: count } : prev));
+            }
+          })
+          .catch(() => {});
+      active = false;
+    };
+  }, [auction?.id, isHost]);
+
+  useEffect(() => {
+    if (!isHost || !stream || !auction?.id) return;
+    const id = setInterval(() => {
+      capturePreview(true);
+    }, 4000);
+    return () => clearInterval(id);
+  }, [isHost, stream, auction?.id]);
 
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
@@ -208,7 +406,8 @@ export default function Subasta() {
         <p className="text-sm font-semibold text-indigo-500 uppercase tracking-wide">Subasta en línea</p>
         <h1 className="text-3xl font-semibold text-slate-900">Transmite y recibe pujas en vivo</h1>
         <p className="text-sm text-slate-600">
-          Organiza subastas en directo para tus ítems o servicios gamer y permite que la comunidad participe con incrementos guiados.
+          Organiza subastas en directo para tus ítems o servicios gamer y permite que la comunidad participe con
+          incrementos guiados.
         </p>
       </header>
 
@@ -232,27 +431,96 @@ export default function Subasta() {
                 </div>
                 <div className="text-right">
                   <p className="text-sm text-slate-500">Puja actual</p>
-                  <p className="text-3xl font-semibold text-slate-900">{currencyFormatter.format(auction.currentBid)} CLP</p>
+                  <p className="text-3xl font-semibold text-slate-900">
+                    {currencyFormatter.format(auction.currentBid)} CLP
+                  </p>
                   <p className="text-xs text-slate-400">Incrementos de {currencyFormatter.format(auction.increment)}</p>
                 </div>
               </div>
 
               <div className="mt-6">
                 <div className="relative aspect-video rounded-2xl bg-slate-900/90 text-slate-200 overflow-hidden flex items-center justify-center">
-                  <div className="text-sm text-center px-6">
-                    {auction.streamMode === "screen" ? "Compartiendo pantalla" : "Mostrando cámara"}
-                  </div>
+                  {stream ? (
+                    <video ref={videoRef} autoPlay playsInline className="h-full w-full object-cover" />
+                  ) : previewImage ? (
+                    <img src={previewImage} alt="Vista previa de la subasta" className="h-full w-full object-cover" />
+                  ) : (
+                    <div className="text-sm text-center px-6">{livePlaceholder}</div>
+                  )}
                   <div className="absolute top-3 left-3 inline-flex items-center rounded-full bg-emerald-500/90 px-3 py-1 text-xs font-semibold text-white">
-                    En vivo
+                    En vivo · {auction.viewerCount || 0} viendo
                   </div>
                   <div className="absolute bottom-3 left-3 text-xs text-white/80 bg-black/40 rounded-full px-3 py-1">
                     {auction.streamMode === "screen" ? "Compartiendo pantalla" : "Mostrando cámara"}
                   </div>
                 </div>
+                {streamError && <p className="text-sm text-rose-600 mt-2">{streamError}</p>}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-3 text-xs text-slate-500">
+                <span className="font-semibold">Volumen</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="1"
+                  step="0.05"
+                  value={isStreamMuted ? 0 : volume}
+                  onChange={(e) => {
+                    setIsStreamMuted(false);
+                    setVolume(Number(e.target.value));
+                  }}
+                  className="flex-1 h-1 rounded-full accent-indigo-600"
+                />
+                <span className="w-12 text-right text-slate-600">
+                  {Math.round((isStreamMuted ? 0 : volume) * 100)}%
+                </span>
+                <button
+                  type="button"
+                  onClick={handleVolumeDown}
+                  className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  Bajar volumen
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsStreamMuted((prev) => !prev)}
+                  className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  {isStreamMuted ? "Reactivar audio" : "Silenciar"}
+                </button>
+                {isHost && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => startLocalStream("screen")}
+                      disabled={isStreamLoading}
+                      className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                    >
+                      Cambiar a pantalla
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => startLocalStream("camera")}
+                      disabled={isStreamLoading}
+                      className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
+                    >
+                      Cambiar a cámara
+                    </button>
+                    {stream && (
+                      <button
+                        type="button"
+                        onClick={stopStream}
+                        className="rounded-full border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50"
+                      >
+                        Detener transmisión
+                      </button>
+                    )}
+                  </>
+                )}
               </div>
 
               <div className="mt-4 flex flex-col gap-3">
-                {user ? (
+                {user && !isHost ? (
                   <div className="space-y-2">
                     <p className="text-sm font-semibold text-slate-700">Pujar al instante</p>
                     <div className="flex flex-wrap gap-2">
@@ -285,8 +553,10 @@ export default function Subasta() {
                       </button>
                     </div>
                   </div>
-                ) : (
+                ) : !user ? (
                   <p className="text-sm text-rose-500">Debes iniciar sesión para pujar.</p>
+                ) : (
+                  <p className="text-sm text-slate-500">Eres el anfitrión, solo los espectadores pueden pujar.</p>
                 )}
               </div>
 
@@ -451,7 +721,7 @@ export default function Subasta() {
               </select>
             </div>
           </div>
-          <div className="flex gap-3">
+          <div className="flex flex-wrap gap-3">
             <button
               type="button"
               onClick={startAuction}
@@ -460,10 +730,27 @@ export default function Subasta() {
             >
               {isStarting ? "Iniciando..." : "Iniciar subasta"}
             </button>
+            <button
+              type="button"
+              onClick={() => startLocalStream(setup.streamMode)}
+              disabled={isStreamLoading}
+              className="rounded-xl bg-slate-100 px-6 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-60"
+            >
+              Probar {setup.streamMode === "screen" ? "pantalla" : "cámara"}
+            </button>
             <Link to="/planes" className="text-sm font-semibold text-slate-600 hover:text-slate-800">
               Conoce cómo mejorar tus subastas →
             </Link>
           </div>
+          {streamError && <p className="text-sm text-rose-600">{streamError}</p>}
+          {stream && (
+            <div className="mt-4 relative aspect-video rounded-2xl bg-slate-900/90 text-slate-200 overflow-hidden flex items-center justify-center">
+              <video ref={videoRef} autoPlay playsInline muted className="h-full w-full object-cover" />
+              <div className="absolute top-3 left-3 inline-flex items-center rounded-full bg-emerald-500/90 px-3 py-1 text-xs font-semibold text-white">
+                Vista previa
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

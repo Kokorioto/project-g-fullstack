@@ -1,27 +1,29 @@
-import React, { useEffect, useMemo, useRef } from "react";
+﻿import React, { useEffect, useMemo, useRef } from "react";
 import { Link, useSearchParams } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
+import { getWallet } from "../services/api";
 
 const STATUS_COPY = {
   success: {
     title: "Pago autorizado",
-    description: "Recibimos la confirmación de Webpay. Tu orden seguirá su flujo normal dentro del marketplace.",
+    description: "Recibimos la confirmaciÃ³n de Webpay. Tu orden seguirÃ¡ su flujo normal dentro del marketplace.",
     badge: "Completado",
     badgeClass: "bg-emerald-100 text-emerald-700",
   },
   failed: {
     title: "Pago rechazado",
-    description: "El pago no pudo completarse. Puedes intentarlo nuevamente o elegir otro método.",
+    description: "El pago no pudo completarse. Puedes intentarlo nuevamente o elegir otro mÃ©todo.",
     badge: "Rechazado",
     badgeClass: "bg-rose-100 text-rose-700",
   },
   aborted: {
-    title: "Pago cancelado",
-    description: "Cancelaste el flujo en Webpay antes de finalizar. La orden volvió a estado inicial.",
+    title: "pago cancelado",
+    description: "Cancelaste el flujo en Webpay antes de finalizar. La orden volviÃ³ a estado inicial.",
     badge: "Cancelado",
     badgeClass: "bg-amber-100 text-amber-700",
   },
   error: {
-    title: "Ocurrió un error",
+    title: "OcurriÃ³ un error",
     description: "No pudimos obtener el resultado desde Webpay. Revisa tu historial o intenta nuevamente en unos minutos.",
     badge: "Error",
     badgeClass: "bg-slate-200 text-slate-700",
@@ -31,6 +33,7 @@ const STATUS_COPY = {
 export default function PaymentResult() {
   const [search] = useSearchParams();
   const formRef = useRef(null);
+  const { refreshUser } = useAuth();
 
   const rawStatus = search.get("status");
   const statusKey = rawStatus || null;
@@ -45,6 +48,18 @@ export default function PaymentResult() {
   const redirectUrl = encodedUrl ? decodeURIComponent(encodedUrl) : null;
 
   useEffect(() => {
+    if (isTopup && statusKey === "success") {
+      refreshUser?.();
+      getWallet()
+        .then(({ data }) => {
+          if (typeof window !== "undefined" && data?.balance_clp != null) {
+            window.localStorage.setItem("project-g-wallet-balance", String(Number(data.balance_clp)));
+          }
+        })
+        .catch(() => {});
+    }
+  }, [isTopup, statusKey, refreshUser]);
+  useEffect(() => {
     if (token && redirectUrl && formRef.current) {
       formRef.current.submit();
     }
@@ -57,14 +72,14 @@ export default function PaymentResult() {
       return {
         ...base,
         title: "Recarga acreditada",
-        description: "El pago fue aprobado y el saldo quedó disponible en tu wallet para pujar o comprar.",
+        description: "El pago fue aprobado y el saldo quedÃ³ disponible en tu wallet para pujar o comprar.",
       };
     }
     if (statusKey === "failed") {
       return {
         ...base,
         title: "Recarga rechazada",
-        description: "Webpay rechazó la recarga. No se hicieron cargos, intenta nuevamente.",
+        description: "Webpay rechazÃ³ la recarga. No se hicieron cargos, intenta nuevamente.",
       };
     }
     if (statusKey === "aborted") {
@@ -86,7 +101,7 @@ export default function PaymentResult() {
           </span>
           <h1 className="text-2xl font-semibold text-slate-900">Conectando con Webpay...</h1>
           <p className="text-sm text-slate-600">
-            Estamos enviando tus datos de pago de forma segura. Si no eres redirigido automáticamente, utiliza el botón para continuar.
+            Estamos enviando tus datos de pago de forma segura. Si no eres redirigido automÃ¡ticamente, utiliza el botÃ³n para continuar.
           </p>
           <form method="POST" ref={formRef} action={redirectUrl}>
             <input type="hidden" name="token_ws" value={token} />
@@ -106,9 +121,9 @@ export default function PaymentResult() {
     return (
       <div className="max-w-xl mx-auto py-14 px-4">
         <div className="bg-white border border-slate-200 rounded-2xl shadow-sm p-6 space-y-4">
-          <h1 className="text-2xl font-semibold text-slate-900">No hay información de pago</h1>
+          <h1 className="text-2xl font-semibold text-slate-900">No hay informaciÃ³n de pago</h1>
           <p className="text-sm text-slate-600">
-            No pudimos encontrar un resultado asociado a esta URL. Revisa el detalle de tu orden y vuelve a pulsar “Pagar”.
+            No pudimos encontrar un resultado asociado a esta URL. Revisa el detalle de tu orden y vuelve a pulsar â€œPagarâ€.
           </p>
           <div className="flex gap-3">
             <Link
@@ -121,7 +136,7 @@ export default function PaymentResult() {
               to="/"
               className="inline-flex items-center rounded-lg border border-slate-200 px-4 py-2 text-sm font-semibold hover:border-slate-300"
             >
-              Volver al catálogo
+              Volver al catÃ¡logo
             </Link>
           </div>
         </div>
@@ -174,7 +189,7 @@ export default function PaymentResult() {
             to="/"
             className="inline-flex items-center justify-center px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold hover:border-slate-300"
           >
-            Volver al catálogo
+            Volver al catÃ¡logo
           </Link>
         </div>
       </div>

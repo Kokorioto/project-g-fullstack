@@ -6,7 +6,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { login as loginRequest, register as registerRequest } from "../services/api";
+import { getMe, login as loginRequest, register as registerRequest } from "../services/api";
 import { useToast } from "./ToastContext";
 
 const STORAGE_KEY = "project-g-session";
@@ -14,13 +14,9 @@ const STORAGE_KEY = "project-g-session";
 const AuthContext = createContext(null);
 
 const getStoredSession = () => {
-  if (typeof window === "undefined") {
-    return null;
-  }
-
+  if (typeof window === "undefined") return null;
   const rawSession = window.localStorage.getItem(STORAGE_KEY);
   if (!rawSession) return null;
-
   try {
     return JSON.parse(rawSession);
   } catch (error) {
@@ -30,15 +26,11 @@ const getStoredSession = () => {
 };
 
 const persistSession = (session) => {
-  if (typeof window === "undefined") {
-    return;
-  }
-
+  if (typeof window === "undefined") return;
   if (!session) {
     window.localStorage.removeItem(STORAGE_KEY);
     return;
   }
-
   window.localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
 };
 
@@ -53,7 +45,6 @@ export function AuthProvider({ children }) {
       persistSession(null);
       return;
     }
-
     persistSession({ user, token });
   }, [user, token]);
 
@@ -70,13 +61,12 @@ export function AuthProvider({ children }) {
       console.error("Error al iniciar sesión", error);
       return {
         success: false,
-        message:
-          error.response?.data?.message || "No pudimos validar tus credenciales",
+        message: error.response?.data?.message || "No pudimos validar tus credenciales",
       };
     } finally {
       setIsAuthenticating(false);
     }
-  }, []);
+  }, [addToast]);
 
   const register = useCallback(async (payload) => {
     setIsAuthenticating(true);
@@ -91,20 +81,32 @@ export function AuthProvider({ children }) {
       console.error("Error al registrar usuario", error);
       return {
         success: false,
-        message:
-          error.response?.data?.message || "No pudimos crear tu cuenta",
+        message: error.response?.data?.message || "No pudimos crear tu cuenta",
       };
     } finally {
       setIsAuthenticating(false);
     }
-  }, []);
+  }, [addToast]);
+
+  const refreshUser = useCallback(async () => {
+    if (!token) return null;
+    try {
+      const { data } = await getMe();
+      setUser(data);
+      persistSession({ user: data, token });
+      return data;
+    } catch (error) {
+      console.warn("No se pudo refrescar la sesión", error);
+      return null;
+    }
+  }, [token]);
 
   const logout = useCallback(() => {
     setUser(null);
     setToken(null);
     persistSession(null);
     addToast("Sesión finalizada", "info");
-  }, []);
+  }, [addToast]);
 
   const value = useMemo(
     () => ({
@@ -115,8 +117,10 @@ export function AuthProvider({ children }) {
       login,
       logout,
       register,
+      refreshUser,
+      setUser,
     }),
-    [user, token, isAuthenticating, login, logout, register]
+    [user, token, isAuthenticating, login, logout, register, refreshUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

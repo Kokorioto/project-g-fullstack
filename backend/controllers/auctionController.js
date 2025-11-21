@@ -18,6 +18,7 @@ const mapAuctionRow = (row) =>
         current_bid: row.current_bid != null ? Number(row.current_bid) : 0,
         winner_amount: row.winner_amount != null ? Number(row.winner_amount) : null,
         viewer_count: row.viewer_count != null ? Number(row.viewer_count) : 0,
+        preview_image: row.preview_image || null,
       }
     : null;
 
@@ -62,19 +63,25 @@ export async function getAuction(req, res, next) {
 
 export async function startAuction(req, res, next) {
   const hostId = req.user?.id;
-  const { start_amount, increment, duration_hours = 1, stream_mode = "screen" } = req.body || {};
+  const {
+    start_amount,
+    increment,
+    duration_hours = 1,
+    stream_mode = "screen",
+    preview_image = null,
+  } = req.body || {};
   const parsedStart = parseAmount(start_amount, { allowZero: true, min: 0 });
   const parsedInc = parseAmount(increment, { min: 0, allowZero: false });
   const duration = Number(duration_hours);
 
   if (!parsedStart && parsedStart !== 0) {
-    return res.status(422).json({ message: "start_amount inválido" });
+    return res.status(422).json({ message: "start_amount invalido" });
   }
   if (!parsedInc) {
-    return res.status(422).json({ message: "increment inválido" });
+    return res.status(422).json({ message: "increment invalido" });
   }
   if (!Number.isFinite(duration) || duration <= 0 || duration > 8) {
-    return res.status(422).json({ message: "duration_hours inválido" });
+    return res.status(422).json({ message: "duration_hours invalido" });
   }
 
   const endsAt = new Date(Date.now() + duration * 60 * 60 * 1000);
@@ -91,25 +98,42 @@ export async function startAuction(req, res, next) {
       await pool.query("ROLLBACK");
       return res
         .status(409)
-        .json({ message: "Ya tienes una subasta activa. Ciérrala antes de crear otra." });
+        .json({ message: "Ya tienes una subasta activa. Cierra esta antes de crear otra." });
     }
 
-    const displayName = req.user?.nombre || req.user?.username || req.user?.email || "Anfitrión";
-    const { rows } = await pool.query(
-      `INSERT INTO auctions
-       (host_id, host_name, start_amount, increment, current_bid, status, stream_mode, ends_at)
-       VALUES ($1,$2,$3,$4,$5,'LIVE',$6,$7)
-       RETURNING *`,
-      [
-        hostId,
-        displayName,
-        parsedStart,
-        parsedInc,
-        parsedStart,
-        stream_mode,
-        endsAt.toISOString(),
-      ]
-    );
+    const displayName = req.user?.nombre || req.user?.username || "Anfitrion";
+    let rows;
+    try {
+      ({ rows } = await pool.query(
+        `INSERT INTO auctions
+         (host_id, host_name, start_amount, increment, current_bid, status, stream_mode, ends_at, preview_image)
+         VALUES ($1,$2,$3,$4,$5,'LIVE',$6,$7,$8)
+         RETURNING *`,
+        [
+          hostId,
+          displayName,
+          parsedStart,
+          parsedInc,
+          parsedStart,
+          stream_mode,
+          endsAt.toISOString(),
+          preview_image,
+        ]
+      ));
+    } catch (err) {
+      // Si la columna preview_image no existe aún, reintentamos sin ese campo para no bloquear.
+      const isMissingColumn = err?.code === "42703";
+      if (!isMissingColumn) {
+        throw err;
+      }
+      ({ rows } = await pool.query(
+        `INSERT INTO auctions
+         (host_id, host_name, start_amount, increment, current_bid, status, stream_mode, ends_at)
+         VALUES ($1,$2,$3,$4,$5,'LIVE',$6,$7)
+         RETURNING *`,
+        [hostId, displayName, parsedStart, parsedInc, parsedStart, stream_mode, endsAt.toISOString()]
+      ));
+    }
     const auction = mapAuctionRow(rows[0]);
     await logAudit(hostId, "AUCTION_START", "auction", auction.id, {
       start_amount: parsedStart,
@@ -130,7 +154,7 @@ export async function placeBid(req, res, next) {
   const amount = parseAmount(req.body?.amount, { min: 0, allowZero: false });
 
   if (!amount) {
-    return res.status(422).json({ message: "Monto de puja inválido" });
+    return res.status(422).json({ message: "Monto de puja invalido" });
   }
 
   try {
@@ -147,7 +171,7 @@ export async function placeBid(req, res, next) {
     const now = Date.now();
     if (auction.status !== "LIVE" || (auction.ends_at && new Date(auction.ends_at).getTime() <= now)) {
       await pool.query("ROLLBACK");
-      return res.status(409).json({ message: "La subasta no está activa" });
+      return res.status(409).json({ message: "La subasta no esta activa" });
     }
 
     const minBid = Number(auction.current_bid) + Number(auction.increment);
@@ -155,7 +179,7 @@ export async function placeBid(req, res, next) {
       await pool.query("ROLLBACK");
       return res
         .status(409)
-        .json({ message: `La puja mínima actual es ${minBid}` });
+        .json({ message: `La puja minima actual es ${minBid}` });
     }
 
     if (bidderId) {
@@ -264,10 +288,90 @@ export async function closeAuction(req, res, next) {
   }
 }
 
+export async function updateAuctionPreview(req, res, next) {
+  const auctionId = req.params?.id;
+  const userId = req.user?.id;
+  const { preview_image = null } = req.body || {};
+
+  if (!preview_image) {
+    return res.status(422).json({ message: "preview_image requerido" });
+  }
+
+  try {
+    await pool.query("BEGIN");
+    const { rows } = await pool.query(
+      `SELECT host_id FROM auctions WHERE id=$1 FOR UPDATE`,
+      [auctionId]
+    );
+    if (rows.length === 0) {
+      await pool.query("ROLLBACK");
+      return res.status(404).json({ message: "Subasta no encontrada" });
+    }
+    if (String(rows[0].host_id) !== String(userId)) {
+      await pool.query("ROLLBACK");
+      return res.status(403).json({ message: "Solo el anfitrion puede actualizar la previsualizacion" });
+    }
+
+    const { rows: updated } = await pool.query(
+      `UPDATE auctions
+       SET preview_image=$2,
+           updated_at = now()
+       WHERE id=$1
+       RETURNING *`,
+      [auctionId, preview_image]
+    );
+    await logAudit(userId, "AUCTION_PREVIEW", "auction", auctionId, { preview_image: true });
+    await pool.query("COMMIT");
+    return res.json(mapAuctionRow(updated[0]));
+  } catch (err) {
+    await pool.query("ROLLBACK");
+    return next(err);
+  }
+}
+
+export async function enterAuctionView(_req, res, next) {
+  const auctionId = _req.params?.id;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE auctions
+       SET viewer_count = viewer_count + 1,
+           updated_at = now()
+       WHERE id=$1
+       RETURNING viewer_count`,
+      [auctionId]
+    );
+    if (rows.length === 0) return res.status(404).json({ message: "Subasta no encontrada" });
+    return res.json({ viewer_count: Number(rows[0].viewer_count || 0) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
+export async function leaveAuctionView(_req, res, next) {
+  const auctionId = _req.params?.id;
+  try {
+    const { rows } = await pool.query(
+      `UPDATE auctions
+       SET viewer_count = GREATEST(viewer_count - 1, 0),
+           updated_at = now()
+       WHERE id=$1
+       RETURNING viewer_count`,
+      [auctionId]
+    );
+    if (rows.length === 0) return res.status(404).json({ message: "Subasta no encontrada" });
+    return res.json({ viewer_count: Number(rows[0].viewer_count || 0) });
+  } catch (err) {
+    return next(err);
+  }
+}
+
 export default {
   listLiveAuctions,
   getAuction,
   startAuction,
   placeBid,
   closeAuction,
+  updateAuctionPreview,
+  enterAuctionView,
+  leaveAuctionView,
 };

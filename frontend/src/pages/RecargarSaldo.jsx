@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+﻿import React, { useMemo, useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import { walletTopupInit } from "../services/api";
@@ -29,7 +29,7 @@ export default function RecargarSaldo() {
     event.preventDefault();
     const numericAmount = Math.max(1000, Number(amount) || 0);
     if (!Number.isFinite(numericAmount) || numericAmount <= 0) {
-      addToast("Ingresa un monto válido (mínimo $1.000 CLP)", "warning");
+      addToast("Ingresa un monto vÃ¡lido (mÃ­nimo $1.000 CLP)", "warning");
       return;
     }
     setProcessing(true);
@@ -42,7 +42,7 @@ export default function RecargarSaldo() {
       const message =
         error?.response?.data?.message ||
         error?.message ||
-        "No pudimos iniciar la transacción";
+        "No pudimos iniciar la transacciÃ³n";
       addToast(message, "error");
     } finally {
       setProcessing(false);
@@ -53,9 +53,9 @@ export default function RecargarSaldo() {
     <div className="max-w-3xl mx-auto px-4 py-12 space-y-8">
       <header className="space-y-2 text-center">
         <p className="text-sm font-semibold text-indigo-500 uppercase tracking-[0.2em]">Wallet Webpay</p>
-        <h1 className="text-3xl font-semibold text-slate-900">Recargar saldo vía Webpay</h1>
+        <h1 className="text-3xl font-semibold text-slate-900">Recargar saldo vÃ­a Webpay</h1>
         <p className="text-sm text-slate-500">
-          Usa los montos rápidos o ingresa un valor personalizado. Te enviaremos al flujo oficial de Webpay Plus y, al finalizar,
+          Usa los montos rÃ¡pidos o ingresa un valor personalizado. Te enviaremos al flujo oficial de Webpay Plus y, al finalizar,
           abonaremos tu saldo en la wallet para que puedas pujar o comprar de inmediato.
         </p>
       </header>
@@ -91,7 +91,7 @@ export default function RecargarSaldo() {
               className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               autoComplete="off"
             />
-            {amount && <p className="text-xs text-slate-500 mt-1">Enviarás {resolvedAmount} al sandbox de Webpay.</p>}
+            {amount && <p className="text-xs text-slate-500 mt-1">EnviarÃ¡s {resolvedAmount} al sandbox de Webpay.</p>}
           </div>
 
           <div>
@@ -110,10 +110,10 @@ export default function RecargarSaldo() {
           <div className="flex items-center justify-between flex-wrap gap-3 text-xs text-slate-500">
             <p>
               Recuerda que este flujo utiliza el sandbox gratuito configurado en el backend. Al finalizar Webpay te redirigiremos al
-              resultado y acreditaremos tu wallet automáticamente.
+              resultado y acreditaremos tu wallet automÃ¡ticamente.
             </p>
             <p>
-              Usuario: <span className="font-medium">{user?.email || "sin sesión"}</span>
+              usuario: <span className="font-medium">{user?.email || "sin sesiÃ³n"}</span>
             </p>
           </div>
 

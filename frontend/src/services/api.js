@@ -174,6 +174,10 @@ export const getAuction = (id) => apiClient.get(`/auctions/${id}`);
 export const startAuction = (payload) => apiClient.post('/auctions', payload);
 export const placeBid = (id, amount) => apiClient.post(`/auctions/${id}/bids`, { amount });
 export const closeAuction = (id) => apiClient.post(`/auctions/${id}/close`);
+export const setAuctionPreview = (id, preview_image) =>
+  apiClient.patch(`/auctions/${id}/preview`, { preview_image });
+export const enterAuctionView = (id) => apiClient.post(`/auctions/${id}/viewers/enter`);
+export const leaveAuctionView = (id) => apiClient.post(`/auctions/${id}/viewers/leave`);
 
 // Wallet y planes
 export const getWallet = () => apiClient.get('/wallet');
