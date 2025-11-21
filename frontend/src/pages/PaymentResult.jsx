@@ -1,30 +1,30 @@
-import React, { useEffect, useMemo, useRef } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import React, { useEffect, useMemo, useRef } from "react";
+import { Link, useSearchParams } from "react-router-dom";
 
 const STATUS_COPY = {
   success: {
-    title: 'Pago autorizado',
-    description: 'Recibimos la confirmación de Webpay. Tu orden seguirá su flujo normal dentro del marketplace.',
-    badge: 'Completado',
-    badgeClass: 'bg-emerald-100 text-emerald-700',
+    title: "Pago autorizado",
+    description: "Recibimos la confirmación de Webpay. Tu orden seguirá su flujo normal dentro del marketplace.",
+    badge: "Completado",
+    badgeClass: "bg-emerald-100 text-emerald-700",
   },
   failed: {
-    title: 'Pago rechazado',
-    description: 'El pago no pudo completarse. Puedes intentarlo nuevamente o elegir otro método.',
-    badge: 'Rechazado',
-    badgeClass: 'bg-rose-100 text-rose-700',
+    title: "Pago rechazado",
+    description: "El pago no pudo completarse. Puedes intentarlo nuevamente o elegir otro método.",
+    badge: "Rechazado",
+    badgeClass: "bg-rose-100 text-rose-700",
   },
   aborted: {
-    title: 'Pago cancelado',
-    description: 'Cancelaste el flujo en Webpay antes de finalizar. La orden volvió a estado inicial.',
-    badge: 'Cancelado',
-    badgeClass: 'bg-amber-100 text-amber-700',
+    title: "Pago cancelado",
+    description: "Cancelaste el flujo en Webpay antes de finalizar. La orden volvió a estado inicial.",
+    badge: "Cancelado",
+    badgeClass: "bg-amber-100 text-amber-700",
   },
   error: {
-    title: 'Ocurrió un error',
-    description: 'No pudimos obtener el resultado desde Webpay. Revisa tu historial o intenta nuevamente en unos minutos.',
-    badge: 'Error',
-    badgeClass: 'bg-slate-200 text-slate-700',
+    title: "Ocurrió un error",
+    description: "No pudimos obtener el resultado desde Webpay. Revisa tu historial o intenta nuevamente en unos minutos.",
+    badge: "Error",
+    badgeClass: "bg-slate-200 text-slate-700",
   },
 };
 
@@ -32,13 +32,16 @@ export default function PaymentResult() {
   const [search] = useSearchParams();
   const formRef = useRef(null);
 
-  const rawStatus = search.get('status');
+  const rawStatus = search.get("status");
   const statusKey = rawStatus || null;
-  const orderId = search.get('order') || search.get('order_id');
-  const amount = search.get('amount');
-  const code = search.get('code') ?? search.get('message');
-  const token = search.get('token');
-  const encodedUrl = search.get('url');
+  const orderId = search.get("order") || search.get("order_id");
+  const topupId = search.get("topup");
+  const flow = search.get("flow") || (topupId ? "wallet" : "order");
+  const isTopup = flow === "wallet";
+  const amount = search.get("amount");
+  const code = search.get("code") ?? search.get("message");
+  const token = search.get("token");
+  const encodedUrl = search.get("url");
   const redirectUrl = encodedUrl ? decodeURIComponent(encodedUrl) : null;
 
   useEffect(() => {
@@ -46,10 +49,33 @@ export default function PaymentResult() {
       formRef.current.submit();
     }
   }, [token, redirectUrl]);
-  const viewConfig = useMemo(
-    () => STATUS_COPY[statusKey] || STATUS_COPY.error,
-    [statusKey]
-  );
+
+  const viewConfig = useMemo(() => {
+    const base = STATUS_COPY[statusKey] || STATUS_COPY.error;
+    if (!isTopup) return base;
+    if (statusKey === "success") {
+      return {
+        ...base,
+        title: "Recarga acreditada",
+        description: "El pago fue aprobado y el saldo quedó disponible en tu wallet para pujar o comprar.",
+      };
+    }
+    if (statusKey === "failed") {
+      return {
+        ...base,
+        title: "Recarga rechazada",
+        description: "Webpay rechazó la recarga. No se hicieron cargos, intenta nuevamente.",
+      };
+    }
+    if (statusKey === "aborted") {
+      return {
+        ...base,
+        title: "Recarga cancelada",
+        description: "Cancelaste el flujo antes de pagar. No se realizaron cargos.",
+      };
+    }
+    return base;
+  }, [statusKey, isTopup]);
 
   if (token && redirectUrl) {
     return (
@@ -86,10 +112,10 @@ export default function PaymentResult() {
           </p>
           <div className="flex gap-3">
             <Link
-              to="/compras"
+              to={isTopup ? "/recargar" : "/compras"}
               className="inline-flex items-center rounded-lg bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-700"
             >
-              Ir a mis compras
+              {isTopup ? "Ir a mi wallet" : "Ir a mis compras"}
             </Link>
             <Link
               to="/"
@@ -115,6 +141,9 @@ export default function PaymentResult() {
               Orden #{orderId}
             </span>
           )}
+          {isTopup && topupId && (
+            <span className="text-xs font-mono text-slate-500">Recarga #{topupId}</span>
+          )}
         </div>
         <h1 className="text-2xl font-semibold text-slate-900 mb-2">{viewConfig.title}</h1>
         <p className="text-slate-600 mb-6">{viewConfig.description}</p>
@@ -123,7 +152,7 @@ export default function PaymentResult() {
             <div className="flex items-center justify-between">
               <dt className="font-medium text-slate-500">Monto</dt>
               <dd className="font-semibold text-slate-900">
-                {Number(amount).toLocaleString('es-CL', { style: 'currency', currency: 'CLP', minimumFractionDigits: 0 })}
+                {Number(amount).toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}
               </dd>
             </div>
           )}
@@ -136,10 +165,10 @@ export default function PaymentResult() {
         </dl>
         <div className="mt-8 flex flex-wrap gap-3">
           <Link
-            to="/compras"
+            to={isTopup ? "/recargar" : "/compras"}
             className="inline-flex items-center justify-center px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-700"
           >
-            Ver mis compras
+            {isTopup ? "Ver mi wallet" : "Ver mis compras"}
           </Link>
           <Link
             to="/"

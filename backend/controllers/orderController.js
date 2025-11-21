@@ -267,6 +267,7 @@ export async function releaseOrderFunds(req, res, next) {
         status: 409,
       });
     }
+    const amount = Number(o.total_clp || 0);
     const updated = await client.query(
       `UPDATE orders
        SET status='RELEASED',
@@ -277,11 +278,22 @@ export async function releaseOrderFunds(req, res, next) {
        RETURNING *`,
       [id, adminId]
     );
+    if (amount > 0) {
+      await client.query(
+        `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
+        [amount, o.seller_id]
+      );
+      await client.query(
+        `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [o.seller_id, "RELEASE_PAYOUT", amount, id, "Liberación de pago por moderador"]
+      );
+    }
     const systemMessage = await insertSystemMessage(
       client,
       id,
       adminId,
-      "Un moderador liberÃ³ el pago al vendedor."
+      "Un moderador liberó el pago al vendedor."
     );
     await client.query("COMMIT");
     await logAudit(adminId, "ORDER_RELEASE", "order", id, null);
@@ -548,6 +560,7 @@ export default {
 # Disputar (comprador)
 # http POST :3001/api/orders/1/dispute Authorization:"Bearer <jwt>" reason="No funciona" evidence_url="https://..."
 */
+
 
 
 

@@ -148,6 +148,8 @@ export const rateOrder = (orderId, payload) => apiClient.post(`/orders/${orderId
 // Payments (simulado)
 export const webpayInit = (order_id, headers = {}) =>
   apiClient.post('/payments/webpay/init', { order_id }, { headers });
+export const walletTopupInit = (payload, headers = {}) =>
+  apiClient.post('/wallet/topup/webpay/init', payload, { headers });
 
 // Notifications
 export const listNotifications = () => apiClient.get('/notifications');
@@ -165,5 +167,20 @@ export const createBuyOrder = (data) => apiClient.post('/buy-orders', data);
 export const cancelBuyOrder = (id) => apiClient.patch(`/buy-orders/${id}/cancel`);
 export const listGames = () => apiClient.get('/products/games');
 export const askListingQuestion = (id, payload) => apiClient.post(`/products/${id}/questions`, payload);
+
+// Subastas en vivo
+export const listAuctions = () => apiClient.get('/auctions');
+export const getAuction = (id) => apiClient.get(`/auctions/${id}`);
+export const startAuction = (payload) => apiClient.post('/auctions', payload);
+export const placeBid = (id, amount) => apiClient.post(`/auctions/${id}/bids`, { amount });
+export const closeAuction = (id) => apiClient.post(`/auctions/${id}/close`);
+
+// Wallet y planes
+export const getWallet = () => apiClient.get('/wallet');
+export const creditWallet = (payload) => apiClient.post('/wallet/credit', payload);
+export const debitWallet = (payload) => apiClient.post('/wallet/debit', payload);
+export const listPlans = () => apiClient.get('/plans');
+export const getMyPlan = () => apiClient.get('/plans/me');
+export const subscribePlan = (planId) => apiClient.post('/plans/subscribe', { planId });
 
 export default apiClient;

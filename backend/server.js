@@ -14,6 +14,9 @@ import paymentsRouter from "./routes/payments.js";
 import chatRouter from "./routes/chat.js";
 import disputeRoutes from "./routes/disputes.js";
 import buyOrderRoutes from "./routes/buyOrders.js";
+import auctionRoutes from "./routes/auctions.js";
+import walletRoutes from "./routes/wallet.js";
+import planRoutes from "./routes/plans.js";
 import path from "path";
 import notificationsRouter from "./routes/notifications.js";
 import { initWs } from "./services/ws.js";
@@ -192,6 +195,9 @@ app.use("/api/notifications", notificationsRouter);
 app.use("/api", chatRouter);
 app.use("/api/disputes", disputeRoutes);
 app.use("/api/buy-orders", buyOrderRoutes);
+app.use("/api/auctions", auctionRoutes);
+app.use("/api/wallet", walletRoutes);
+app.use("/api/plans", planRoutes);
 
 // Serve uploads (evidences)
 import fs from "fs";

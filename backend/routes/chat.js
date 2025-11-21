@@ -6,7 +6,8 @@ import { pool } from '../config/db.js';
 
 const router = express.Router();
 
-router.use(verifyToken);
+// Limitar auth a rutas de chat para no interceptar todo /api
+router.use('/orders/:orderId', verifyToken);
 
 // List messages for an order
 router.get('/orders/:orderId/messages', listOrderMessages);

@@ -5,6 +5,25 @@ import jwt from "../utils/jwt.js";
 
 dotenv.config();
 
+const formatUserPayload = (user) => ({
+  id: user.id,
+  nombre: user.nombre,
+  email: user.email,
+  username: user.username,
+  role: user.role,
+  status: user.status,
+  is_verified: user.is_verified,
+  isVerified: user.is_verified,
+  isSuperadmin: user.is_superadmin,
+  created_at: user.created_at,
+  wallet_balance_clp: Number(user.wallet_balance_clp || 0),
+  balance_clp: Number(user.wallet_balance_clp || 0),
+  walletBalance: Number(user.wallet_balance_clp || 0),
+  premium_plan: user.premium_plan || "free",
+  premium_since: user.premium_since,
+  premium_until: user.premium_until,
+});
+
 // Registrar nuevo usuario
 export const registerUser = async (req, res) => {
   const { nombre, email, password } = req.body;
@@ -48,7 +67,8 @@ export const registerUser = async (req, res) => {
     const result = await pool.query(
       `INSERT INTO users (nombre, email, password_hash, username)
        VALUES ($1, $2, $3, $4)
-       RETURNING id, nombre, email, username, role, is_verified, status, is_superadmin, created_at`,
+       RETURNING id, nombre, email, username, role, is_verified, status, is_superadmin, created_at,
+                 wallet_balance_clp, premium_plan, premium_since, premium_until`,
       [nombre, email, hashedPassword, username]
     );
 
@@ -60,17 +80,7 @@ export const registerUser = async (req, res) => {
     );
 
     res.status(201).json({
-      user: {
-        id: user.id,
-        nombre: user.nombre,
-        email: user.email,
-        username: user.username,
-        role: user.role,
-        status: user.status,
-        is_verified: user.is_verified,
-        isSuperadmin: user.is_superadmin,
-        created_at: user.created_at,
-      },
+      user: formatUserPayload(user),
       token,
     });
   } catch (err) {
@@ -88,7 +98,9 @@ export const loginUser = async (req, res) => {
 
   try {
     const result = await pool.query(
-      "SELECT id, nombre, email, username, role, status, is_verified, is_superadmin, password_hash FROM users WHERE email = $1",
+      `SELECT id, nombre, email, username, role, status, is_verified, is_superadmin, password_hash,
+              wallet_balance_clp, premium_plan, premium_since, premium_until
+       FROM users WHERE email = $1`,
       [email]
     );
 
@@ -110,16 +122,7 @@ export const loginUser = async (req, res) => {
     );
 
     res.json({
-      user: {
-        id: user.id,
-        nombre: user.nombre,
-        email: user.email,
-        username: user.username,
-        role: user.role,
-        status: user.status,
-        is_verified: user.is_verified,
-        isSuperadmin: user.is_superadmin,
-      },
+      user: formatUserPayload(user),
       token,
     });
   } catch (err) {
@@ -134,24 +137,14 @@ export const getMe = async (req, res) => {
   if (!id) return res.status(401).json({ message: "No autenticado" });
   try {
     const { rows } = await pool.query(
-      `SELECT id, nombre, email, username, role, status, is_verified, is_superadmin, created_at
+      `SELECT id, nombre, email, username, role, status, is_verified, is_superadmin, created_at,
+              wallet_balance_clp, premium_plan, premium_since, premium_until
        FROM users WHERE id = $1`,
       [id]
     );
     if (rows.length === 0) return res.status(404).json({ message: "Usuario no encontrado" });
     const u = rows[0];
-    return res.json({
-      id: u.id,
-      nombre: u.nombre,
-      email: u.email,
-      username: u.username,
-      role: u.role,
-      status: u.status,
-      is_verified: u.is_verified,
-      isVerified: u.is_verified,
-      isSuperadmin: u.is_superadmin,
-      created_at: u.created_at,
-    });
+    return res.json(formatUserPayload(u));
   } catch (e) {
     console.error("Error obteniendo perfil", e);
     return res.status(500).json({ message: "No se pudo obtener el perfil" });
@@ -270,7 +263,8 @@ export const getFinancialProfile = async (req, res) => {
   try {
     const { rows: users } = await pool.query(
       `SELECT nombre, phone, address_line, city, country,
-              bank_account_holder, bank_account_number, bank_name, bank_rut, kyc_status
+              bank_account_holder, bank_account_number, bank_name, bank_rut, kyc_status,
+              wallet_balance_clp, premium_plan, premium_until
        FROM users WHERE id=$1`,
       [userId]
     );
@@ -298,6 +292,11 @@ export const getFinancialProfile = async (req, res) => {
     return res.json({
       profile,
       balances: { released, awaiting_release: awaiting, locked, withdrawn, available, currency: 'CLP' },
+      wallet: {
+        balance_clp: Number(profile.wallet_balance_clp || 0),
+        premium_plan: profile.premium_plan || 'free',
+        premium_until: profile.premium_until,
+      },
     });
   } catch (err) {
     console.error('Error obteniendo finanzas', err);

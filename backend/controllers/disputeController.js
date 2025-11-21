@@ -219,6 +219,7 @@ export async function resolveDispute(req, res, next) {
       );
     }
 
+    const amount = Number(o.total_clp || 0);
     const updatedDispute = await client.query(
       `UPDATE disputes
        SET status=$2, resolution=$3, updated_at=now()
@@ -232,13 +233,38 @@ export async function resolveDispute(req, res, next) {
       [d.order_id, targetOrderStatus]
     );
 
+    // Ajustar wallet de acuerdo a la resolución
+    if (amount > 0) {
+      if (decision === "buyer_win") {
+        await client.query(
+          `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
+          [amount, d.buyer_id]
+        );
+        await client.query(
+          `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [d.buyer_id, "DISPUTE_REFUND", amount, d.order_id, "Reembolso por disputa"]
+        );
+      } else {
+        await client.query(
+          `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
+          [amount, d.seller_id]
+        );
+        await client.query(
+          `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
+           VALUES ($1,$2,$3,$4,$5)`,
+          [d.seller_id, "DISPUTE_RELEASE", amount, d.order_id, "Liberación por disputa"]
+        );
+      }
+    }
+
     const systemMessage = await insertSystemMessage(
       client,
       d.order_id,
       adminId,
       decision === "buyer_win"
-        ? "El moderador resolviÃ³ la disputa a favor del comprador."
-        : "El moderador resolviÃ³ la disputa a favor del vendedor."
+        ? "El moderador resolvió la disputa a favor del comprador."
+        : "El moderador resolvió la disputa a favor del vendedor."
     );
 
     await client.query(
@@ -275,8 +301,6 @@ export async function resolveDispute(req, res, next) {
         message: systemMessage,
       });
     } catch {}
-
-    // TODO: integrar flujo real de liberaciÃ³n o reembolso de fondos
 
     return res.json(updatedDispute.rows[0]);
   } catch (err) {
@@ -376,3 +400,4 @@ export default {
   resolveDispute,
   assignDisputeModerator,
 };
+

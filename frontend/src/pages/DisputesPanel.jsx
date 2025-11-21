@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+﻿import React, { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { assignDisputeModerator, listDisputes, resolveDispute } from '../services/api';
 import { useToast } from '../context/ToastContext';
@@ -123,10 +123,10 @@ export default function DisputesPanel() {
   const resolve = async (dispute, decision) => {
     const confirmMessage =
       decision === 'buyer_win'
-        ? '¿Confirmas que reembolsarás al comprador en esta disputa?'
-        : '¿Confirmas liberar el pago al vendedor en esta disputa?';
+        ? 'Confirmas que reembolsaras al comprador en esta disputa?'
+        : 'Confirmas liberar el pago al vendedor en esta disputa?';
     if (!window.confirm(confirmMessage)) return;
-    const note = window.prompt('Describe brevemente la decisión (opcional):', '') || '';
+    const note = window.prompt('Describe brevemente la decision (opcional):', '') || '';
     setBusy(dispute.id, decision);
     try {
       await resolveDispute(dispute.id, { decision, resolution_note: note.trim() || undefined });
@@ -174,10 +174,10 @@ export default function DisputesPanel() {
             <p className="text-xs text-slate-500">Estado: {orderStatusLabel}</p>
           </div>
           <div>
-            <p className="text-xs uppercase text-slate-400">Moderación</p>
+            <p className="text-xs uppercase text-slate-400">ModeraciÃ³n</p>
             {item.moderator_name ? (
               <p className="font-semibold text-slate-900">
-                {item.moderator_name} {isMine && <span className="text-xs text-blue-600">(tú)</span>}
+                {item.moderator_name} {isMine && <span className="text-xs text-blue-600">(tÃº)</span>}
               </p>
             ) : (
               <p className="text-slate-500">Sin asignar</p>
@@ -202,7 +202,7 @@ export default function DisputesPanel() {
           </div>
           {item.resolution && (
             <div>
-              <span className="font-semibold">Resolución:</span> {item.resolution}
+              <span className="font-semibold">ResoluciÃ³n:</span> {item.resolution}
             </div>
           )}
         </div>
@@ -215,7 +215,7 @@ export default function DisputesPanel() {
           )}
           {highlightedId === item.id && (
             <span className="inline-flex items-center rounded bg-indigo-50 px-2 py-1 font-semibold text-indigo-700">
-              Filtro aplicado desde notificación
+              Filtro aplicado desde notificaciÃ³n
             </span>
           )}
         </div>
@@ -295,7 +295,7 @@ export default function DisputesPanel() {
             type="text"
             value={formDisputeId}
             onChange={(event) => setFormDisputeId(event.target.value)}
-            placeholder="UUID o deja vacío para todas"
+            placeholder="UUID o deja vacÃ­o para todas"
             className="mt-1 w-full rounded border border-slate-200 p-2 text-sm focus:border-slate-500 focus:outline-none"
           />
         </div>
@@ -330,3 +330,5 @@ export default function DisputesPanel() {
     </div>
   );
 }
+
+
