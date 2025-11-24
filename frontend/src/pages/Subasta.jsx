@@ -1,15 +1,17 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+﻿import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useToast } from "../context/ToastContext";
 import {
   closeAuction as closeAuctionApi,
-  listAuctions,
-  placeBid as placeBidApi,
-  startAuction as startAuctionApi,
-  setAuctionPreview as setAuctionPreviewApi,
   enterAuctionView,
   leaveAuctionView,
+  listAuctions,
+  placeBid as placeBidApi,
+  setAuctionPreview as setAuctionPreviewApi,
+  startAuction as startAuctionApi,
 } from "../services/api";
+import apiClient from "../services/api";
 
 const currencyFormatter = new Intl.NumberFormat("es-CL", {
   style: "currency",
@@ -59,6 +61,8 @@ const initialChat = [
   },
 ];
 
+const reportReasons = ["Contenido inapropiado", "Insultos / acoso", "Spam / autopromoción", "Otro"];
+
 const getStoredPreview = (auctionId) => {
   if (typeof window === "undefined" || !auctionId) return null;
   try {
@@ -99,7 +103,8 @@ function Countdown({ endsAt }) {
 }
 
 export default function Subasta() {
-  const { user } = useAuth();
+  const { user, token } = useAuth();
+  const { addToast } = useToast();
   const navigate = useNavigate();
   const videoRef = useRef(null);
 
@@ -118,11 +123,39 @@ export default function Subasta() {
   const [volume, setVolume] = useState(0.75);
   const [isStreamLoading, setIsStreamLoading] = useState(false);
   const [hasTriedStream, setHasTriedStream] = useState(false);
+  const [remoteStream, setRemoteStream] = useState(null);
+  const [wsReady, setWsReady] = useState(false);
+  const [confirmingBid, setConfirmingBid] = useState(null);
+  const [chatReportOpenId, setChatReportOpenId] = useState(null);
+  const [streamReportOpen, setStreamReportOpen] = useState(false);
+
+  const wsRef = useRef(null);
+  const peersRef = useRef(new Map());
 
   const viewerName = user?.nombre || user?.username || user?.email || "Invitado";
   const viewerId = user?.id || viewerName;
   const requireLogin = !user;
   const isHost = !!auction && auction.hostId === viewerId;
+
+  const buildWsUrl = () => {
+    const base = apiClient.defaults.baseURL || "http://localhost:3001/api";
+    try {
+      const url = new URL(base);
+      url.pathname = "/ws";
+      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      if (token) url.searchParams.set("token", token);
+      return url.toString();
+    } catch {
+      return null;
+    }
+  };
+
+  const sendWs = (payload) => {
+    if (!wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) return;
+    try {
+      wsRef.current.send(JSON.stringify(payload));
+    } catch {}
+  };
 
   const loadLiveAuction = async () => {
     setLoading(true);
@@ -144,6 +177,55 @@ export default function Subasta() {
   useEffect(() => {
     loadLiveAuction();
   }, []);
+  useEffect(() => {
+    if (!token) return;
+    const url = buildWsUrl();
+    if (!url) return;
+    const ws = new WebSocket(url);
+    wsRef.current = ws;
+    ws.onopen = () => setWsReady(true);
+    ws.onclose = () => setWsReady(false);
+    ws.onerror = () => setWsReady(false);
+    ws.onmessage = (event) => {
+      let msg = null;
+      try {
+        msg = JSON.parse(event.data);
+      } catch {
+        return;
+      }
+      const { type } = msg || {};
+      if (!type) return;
+      switch (type) {
+        case "auction:viewer_joined":
+          if (isHost && auction?.id && msg.viewerId) {
+            createPeerForViewer(msg.viewerId);
+          }
+          break;
+        case "auction:offer":
+          if (!isHost && msg.sdp) {
+            handleOfferFromHost(msg);
+          }
+          break;
+        case "auction:answer":
+          if (isHost && msg.sdp && msg.from) {
+            const pcAns = peersRef.current.get(String(msg.from));
+            if (pcAns) pcAns.setRemoteDescription(new RTCSessionDescription(msg.sdp)).catch(() => {});
+          }
+          break;
+        case "auction:ice":
+          handleRemoteIce(msg);
+          break;
+        default:
+          break;
+      }
+    };
+    return () => {
+      setWsReady(false);
+      ws.close();
+      peersRef.current.forEach((pc) => pc.close());
+      peersRef.current.clear();
+    };
+  }, [token, isHost, auction?.id]);
 
   useEffect(() => {
     if (!auction?.id) return;
@@ -151,17 +233,21 @@ export default function Subasta() {
     setPreviewImage(auction.previewImage || storedPreview || null);
   }, [auction?.id, auction?.previewImage]);
 
+  const displayStream = isHost ? stream : remoteStream;
+
   useEffect(() => {
     if (!videoRef.current) return;
-    if (videoRef.current.srcObject !== stream) {
-      videoRef.current.srcObject = stream || null;
+    if (videoRef.current.srcObject !== displayStream) {
+      videoRef.current.srcObject = displayStream || null;
     }
-    videoRef.current.muted = isStreamMuted;
-    videoRef.current.volume = isStreamMuted ? 0 : volume;
-    if (stream) {
+    const shouldMute = isHost ? isStreamMuted : false;
+    const targetVolume = isHost ? (isStreamMuted ? 0 : volume) : volume;
+    videoRef.current.muted = shouldMute;
+    videoRef.current.volume = targetVolume;
+    if (displayStream) {
       videoRef.current.play().catch(() => {});
     }
-  }, [isStreamMuted, volume, stream]);
+  }, [isStreamMuted, volume, displayStream, isHost]);
 
   useEffect(
     () => () => {
@@ -172,6 +258,12 @@ export default function Subasta() {
     [stream]
   );
 
+  useEffect(() => {
+    peersRef.current.forEach((pc) => pc.close());
+    peersRef.current.clear();
+    setRemoteStream(null);
+  }, [auction?.id]);
+
   const stopStream = () => {
     if (stream) {
       stream.getTracks().forEach((t) => t.stop());
@@ -181,6 +273,69 @@ export default function Subasta() {
     }
     setStream(null);
     setIsStreamLoading(false);
+  };
+  const createPeerForViewer = async (viewerId) => {
+    if (!auction?.id || !stream) return null;
+    const id = String(viewerId);
+    if (peersRef.current.has(id)) return peersRef.current.get(id);
+    const pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+    stream.getTracks().forEach((track) => pc.addTrack(track, stream));
+    pc.onicecandidate = (e) => {
+      if (e.candidate) {
+        sendWs({ type: "auction:ice", auctionId: auction.id, targetId: id, candidate: e.candidate });
+      }
+    };
+    peersRef.current.set(id, pc);
+    try {
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      sendWs({ type: "auction:offer", auctionId: auction.id, targetId: id, sdp: offer });
+    } catch (err) {
+      console.warn("No se pudo crear oferta WebRTC", err);
+    }
+    return pc;
+  };
+
+  const handleOfferFromHost = async (msg) => {
+    if (!auction?.id || isHost) return;
+    const pcId = "host";
+    let pc = peersRef.current.get(pcId);
+    if (!pc) {
+      pc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.l.google.com:19302" }] });
+      pc.onicecandidate = (e) => {
+        if (e.candidate) {
+          sendWs({ type: "auction:ice", auctionId: auction.id, targetId: "host", candidate: e.candidate });
+        }
+      };
+      pc.ontrack = (event) => {
+        const [remote] = event.streams;
+        if (remote) {
+          setRemoteStream(remote);
+        } else if (event.track) {
+          setRemoteStream(new MediaStream([event.track]));
+        }
+      };
+      peersRef.current.set(pcId, pc);
+    }
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription(msg.sdp));
+      const answer = await pc.createAnswer();
+      await pc.setLocalDescription(answer);
+      sendWs({ type: "auction:answer", auctionId: auction.id, targetId: msg.from || "host", sdp: answer });
+    } catch (err) {
+      console.warn("No se pudo responder oferta WebRTC", err);
+    }
+  };
+
+  const handleRemoteIce = (msg) => {
+    const target = isHost ? String(msg.from) : "host";
+    const pc = peersRef.current.get(target);
+    if (!pc || !msg.candidate) return;
+    try {
+      pc.addIceCandidate(new RTCIceCandidate(msg.candidate));
+    } catch (err) {
+      console.warn("No se pudo agregar ICE", err);
+    }
   };
 
   const capturePreview = async (sendToApi = false) => {
@@ -252,6 +407,11 @@ export default function Subasta() {
     }
   }, [auction, isHost, stream, isStreamLoading, hasTriedStream, setup.streamMode]);
 
+  useEffect(() => {
+    if (!wsReady || !auction?.id) return;
+    const role = isHost ? "host" : "viewer";
+    sendWs({ type: "auction:join", auctionId: auction.id, role });
+  }, [wsReady, auction?.id, isHost]);
   const startAuction = async () => {
     if (requireLogin) {
       navigate("/login");
@@ -281,14 +441,12 @@ export default function Subasta() {
         {
           id: Date.now(),
           author: "Sistema",
-          message: `${viewerName} inició una subasta en vivo con inicio en ${currencyFormatter.format(
-            payload.start_amount
-          )}.`,
+          message: `${viewerName} inició una subasta en vivo con inicio en ${currencyFormatter.format(payload.start_amount)}.`,
           timestamp: new Date(),
         },
       ]);
     } catch (err) {
-      window.alert(err?.response?.data?.message || "No se pudo iniciar la subasta");
+      addToast(err?.response?.data?.message || "No se pudo iniciar la subasta", "error");
     } finally {
       setIsStarting(false);
     }
@@ -306,13 +464,13 @@ export default function Subasta() {
         { id: Date.now(), author: "Sistema", message: "Subasta cerrada.", timestamp: new Date() },
       ]);
     } catch (err) {
-      window.alert(err?.response?.data?.message || "No se pudo cerrar la subasta");
+      addToast(err?.response?.data?.message || "No se pudo cerrar la subasta", "error");
     } finally {
       setIsFinishing(false);
     }
   };
 
-  const placeBid = async (amount) => {
+  const placeBid = (amount) => {
     if (requireLogin) {
       navigate("/login");
       return;
@@ -320,9 +478,13 @@ export default function Subasta() {
     if (!auction || isHost) return;
     const parsed = Math.round(Number(amount) || 0);
     if (!parsed || parsed < auction.currentBid + auction.increment) {
-      window.alert("La puja debe ser mayor o igual al mínimo permitido.");
+      addToast("La puja debe ser mayor o igual al mínimo permitido.", "warning");
       return;
     }
+    setConfirmingBid(parsed);
+  };
+
+  const submitBid = async (parsed) => {
     try {
       await placeBidApi(auction.id, parsed);
       setAuction((prev) =>
@@ -344,9 +506,11 @@ export default function Subasta() {
           : prev
       );
       setCustomBid("");
+      addToast(`Puja enviada: ${currencyFormatter.format(parsed)}`, "success");
     } catch (err) {
-      window.alert(err?.response?.data?.message || "No se pudo registrar la puja");
+      addToast(err?.response?.data?.message || "No se pudo registrar la puja", "error");
     }
+    setConfirmingBid(null);
   };
 
   const quickBids = useMemo(() => {
@@ -359,6 +523,12 @@ export default function Subasta() {
   const handleVolumeDown = () => {
     setIsStreamMuted(false);
     setVolume((prev) => Math.max(0, Math.round((prev - 0.2) * 100) / 100));
+  };
+
+  const handleReport = (context) => {
+    addToast(`Reporte enviado: ${context}`, "info");
+    setChatReportOpenId(null);
+    setStreamReportOpen(false);
   };
 
   const livePlaceholder =
@@ -399,7 +569,6 @@ export default function Subasta() {
     }, 4000);
     return () => clearInterval(id);
   }, [isHost, stream, auction?.id]);
-
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
       <header className="space-y-2">
@@ -438,9 +607,9 @@ export default function Subasta() {
                 </div>
               </div>
 
-              <div className="mt-6">
+              <div className="mt-6 relative">
                 <div className="relative aspect-video rounded-2xl bg-slate-900/90 text-slate-200 overflow-hidden flex items-center justify-center">
-                  {stream ? (
+                  {displayStream ? (
                     <video ref={videoRef} autoPlay playsInline className="h-full w-full object-cover" />
                   ) : previewImage ? (
                     <img src={previewImage} alt="Vista previa de la subasta" className="h-full w-full object-cover" />
@@ -452,6 +621,29 @@ export default function Subasta() {
                   </div>
                   <div className="absolute bottom-3 left-3 text-xs text-white/80 bg-black/40 rounded-full px-3 py-1">
                     {auction.streamMode === "screen" ? "Compartiendo pantalla" : "Mostrando cámara"}
+                  </div>
+                  <div className="absolute top-3 right-3">
+                    <button
+                      type="button"
+                      onClick={() => setStreamReportOpen((p) => !p)}
+                      className="rounded-full bg-black/60 text-white px-3 py-1 text-xs font-semibold hover:bg-black/80"
+                    >
+                      ⋯ Reportar
+                    </button>
+                    {streamReportOpen && (
+                      <div className="absolute right-0 mt-2 w-48 rounded-lg bg-white border shadow-lg z-20">
+                        {reportReasons.map((reason) => (
+                          <button
+                            key={reason}
+                            type="button"
+                            onClick={() => handleReport(`Stream: ${reason}`)}
+                            className="w-full text-left px-3 py-2 text-xs text-slate-700 hover:bg-slate-100"
+                          >
+                            {reason}
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </div>
                 </div>
                 {streamError && <p className="text-sm text-rose-600 mt-2">{streamError}</p>}
@@ -506,15 +698,6 @@ export default function Subasta() {
                     >
                       Cambiar a cámara
                     </button>
-                    {stream && (
-                      <button
-                        type="button"
-                        onClick={stopStream}
-                        className="rounded-full border border-rose-200 px-3 py-1 text-xs font-semibold text-rose-600 hover:bg-rose-50"
-                      >
-                        Detener transmisión
-                      </button>
-                    )}
                   </>
                 )}
               </div>
@@ -630,6 +813,30 @@ export default function Subasta() {
                             ? msg.timestamp.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })
                             : ""}
                         </span>
+                      </div>
+                      <div className="relative">
+                        <button
+                          type="button"
+                          onClick={() => setChatReportOpenId((prev) => (prev === msg.id ? null : msg.id))}
+                          className="rounded-full px-2 py-1 hover:text-rose-500"
+                          aria-label={`Reportar a ${msg.author}`}
+                        >
+                          ⋯
+                        </button>
+                        {chatReportOpenId === msg.id && (
+                          <div className="absolute right-0 mt-1 w-44 rounded-lg border border-rose-100 bg-white shadow-lg z-10">
+                            {reportReasons.map((reason) => (
+                              <button
+                                key={reason}
+                                type="button"
+                                onClick={() => handleReport(`Chat (${msg.author}): ${reason}`)}
+                                className="w-full text-left px-3 py-2 text-xs text-slate-600 hover:bg-rose-50"
+                              >
+                                {reason}
+                              </button>
+                            ))}
+                          </div>
+                        )}
                       </div>
                     </div>
                     <p className="text-sm text-slate-700">{msg.message}</p>
@@ -751,6 +958,33 @@ export default function Subasta() {
               </div>
             </div>
           )}
+        </div>
+      )}
+
+      {confirmingBid && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 px-4">
+          <div className="bg-white rounded-2xl shadow-xl p-6 w-full max-w-sm space-y-4">
+            <h3 className="text-lg font-semibold text-slate-900">Confirmar puja</h3>
+            <p className="text-sm text-slate-600">
+              Vas a ofertar {currencyFormatter.format(confirmingBid)}. ¿Deseas continuar?
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                className="px-4 py-2 rounded-lg border border-slate-200 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+                onClick={() => setConfirmingBid(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="px-4 py-2 rounded-lg bg-emerald-600 text-white text-sm font-semibold hover:bg-emerald-500"
+                onClick={() => submitBid(confirmingBid)}
+              >
+                Confirmar
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>

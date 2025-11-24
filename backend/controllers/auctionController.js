@@ -276,6 +276,23 @@ export async function closeAuction(req, res, next) {
         winner?.bidder_name || null,
       ]
     );
+
+    // Acreditar al anfitrión si hubo puja ganadora
+    if (winner && winner.amount) {
+      await pool.query(
+        `UPDATE users
+         SET wallet_balance_clp = wallet_balance_clp + $1,
+             updated_at = now()
+         WHERE id=$2`,
+        [Number(winner.amount), auction.host_id]
+      );
+      await pool.query(
+        `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
+         VALUES ($1,'AUCTION_WIN',$2,$3,$4)`,
+        [auction.host_id, Number(winner.amount), auctionId, `Subasta ${auctionId}`]
+      );
+    }
+
     await logAudit(userId, "AUCTION_CLOSE", "auction", auctionId, {
       winner: winner?.bidder_id || null,
       amount: winner ? Number(winner.amount) : null,
