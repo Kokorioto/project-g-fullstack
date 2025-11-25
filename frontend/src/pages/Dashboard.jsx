@@ -114,6 +114,15 @@ export default function Dashboard() {
           <p className="text-sm text-slate-500">
             Administra tus productos publicados, revisa estados y mantén tus ofertas actualizadas.
           </p>
+          <div className="mt-2 flex items-center gap-3 text-xs">
+            <span className="uppercase text-slate-500">Plan actual</span>
+            <span className={user?.premium_plan === "pro" ? "rounded-full px-3 py-1 font-semibold bg-indigo-600 text-white" : "rounded-full px-3 py-1 font-semibold bg-slate-200 text-slate-700"}>
+              {user?.premium_plan === "pro" ? "Plan Pro" : "Plan Gratuito"}
+            </span>
+            <Link to="/planes" className="font-semibold text-indigo-600 hover:text-indigo-700">
+              Administrar suscripción
+            </Link>
+          </div>
         </div>
         <div className="flex gap-2">
           <Link

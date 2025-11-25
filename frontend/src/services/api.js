@@ -185,6 +185,10 @@ export const creditWallet = (payload) => apiClient.post('/wallet/credit', payloa
 export const debitWallet = (payload) => apiClient.post('/wallet/debit', payload);
 export const listPlans = () => apiClient.get('/plans');
 export const getMyPlan = () => apiClient.get('/plans/me');
-export const subscribePlan = (planId) => apiClient.post('/plans/subscribe', { planId });
+export const subscribePlan = (planId, method) => {
+  const payload = typeof planId === "object" ? { ...planId } : { planId };
+  if (method) payload.method = method;
+  return apiClient.post('/plans/subscribe', payload);
+};
 
 export default apiClient;

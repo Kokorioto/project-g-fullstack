@@ -12,11 +12,12 @@ const parseAmount = (value) => {
   return Math.round(num * 100) / 100;
 };
 
-const redirectUrl = ({ status, topupId, amount, code } = {}) => {
+const redirectUrl = ({ status, topupId, amount, code, flow = "wallet", plan } = {}) => {
   const url = new URL("/pago", FRONTEND_BASE_URL);
   if (status) url.searchParams.set("status", status);
-  url.searchParams.set("flow", "wallet");
+  url.searchParams.set("flow", flow);
   if (topupId) url.searchParams.set("topup", topupId);
+  if (plan) url.searchParams.set("plan", plan);
   if (Number.isFinite(amount)) url.searchParams.set("amount", String(amount));
   if (code !== undefined && code !== null) url.searchParams.set("code", String(code));
   return url.toString();
@@ -38,6 +39,7 @@ const mapTopup = (row) =>
     ? {
         ...row,
         amount_clp: Number(row.amount_clp),
+        note: row.note || null,
       }
     : null;
 
@@ -119,16 +121,36 @@ async function commitAndCredit(token, { manual = false } = {}) {
       [topup.id, newStatus, JSON.stringify({ commit: commitRes, manual })]
     );
 
+    let appliedPlan = null;
     if (ok) {
-      await client.query(
-        `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
-        [topup.amount_clp, topup.user_id]
-      );
-      await client.query(
-        `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
-         VALUES ($1,'TOPUP_WEBPAY',$2,$3,$4)`,
-        [topup.user_id, topup.amount_clp, topup.id, topup.note || "Recarga Webpay"]
-      );
+      const isPlan = topup.note && topup.note.startsWith("plan:");
+      if (!isPlan) {
+        await client.query(
+          `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
+          [topup.amount_clp, topup.user_id]
+        );
+        await client.query(
+          `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
+           VALUES ($1,'TOPUP_WEBPAY',$2,$3,$4)`,
+          [topup.user_id, topup.amount_clp, topup.id, topup.note || "Recarga Webpay"]
+        );
+      }
+      // Si la recarga está marcada para plan, aplicar plan sin tocar el saldo del usuario
+      if (isPlan) {
+        const planId = topup.note.split(":")[1]?.trim() || "pro";
+        const price = Number(topup.amount_clp || 0);
+        const until = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000).toISOString();
+        await client.query(
+          `UPDATE users
+             SET premium_plan = $1,
+                 premium_since = now(),
+                 premium_until = $2,
+                 updated_at = now()
+           WHERE id=$3`,
+          [planId, until, topup.user_id]
+        );
+        appliedPlan = planId;
+      }
     }
 
     await logAudit(topup.user_id, ok ? "WALLET_TOPUP_COMMIT" : "WALLET_TOPUP_FAIL", "wallet_topup", topup.id, {
@@ -136,7 +158,7 @@ async function commitAndCredit(token, { manual = false } = {}) {
       ok,
     });
     await client.query("COMMIT");
-    return { success: ok, topup: mapTopup(topup), commitRes };
+    return { success: ok, topup: mapTopup(topup), commitRes, plan: appliedPlan };
   } catch (err) {
     try {
       await client.query("ROLLBACK");
@@ -190,12 +212,16 @@ export async function topupCallback(req, res) {
     const result = await commitAndCredit(token);
     const status = result.success ? "success" : "failed";
     const amount = result.topup?.amount_clp ? Number(result.topup.amount_clp) : undefined;
+    const plan = result.topup?.note?.startsWith("plan:") ? result.topup.note.split(":")[1] : undefined;
+    const flow = plan ? "plan" : "wallet";
     return res.redirect(
       redirectUrl({
         status,
         topupId: result.topup?.id,
         amount,
         code: result.success ? result.commitRes?.authorization_code ?? 0 : "error",
+        plan,
+        flow,
       })
     );
   } catch (err) {
