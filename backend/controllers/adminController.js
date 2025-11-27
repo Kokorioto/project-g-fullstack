@@ -72,7 +72,8 @@ export const adminListUsers = async (req, res) => {
 
 export const adminCreateUser = async (req, res) => {
   const { nombre, email, password, role = "user", status = "active", isVerified = false, isSuperadmin = false } = req.body;
-  if (!email || !password) return res.status(400).json({ message: "Correo y contraseña son obligatorios" });
+  const normalizedEmail = (email || "").trim().toLowerCase();
+  if (!email || !password) return res.status(400).json({ message: "Correo y contraseÃ±a son obligatorios" });
   try {
     const hash = await bcrypt.hash(password, 10);
     // Auto username from nombre/email
@@ -89,7 +90,7 @@ export const adminCreateUser = async (req, res) => {
       `INSERT INTO users (nombre, email, password_hash, username, role, status, is_verified, is_superadmin)
        VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
        RETURNING id, nombre, email, username, role, status, is_verified, is_superadmin, created_at`,
-      [nombre || null, email, hash, username, role, status, Boolean(isVerified), Boolean(isSuperadmin)]
+      [nombre || null, normalizedEmail, hash, username, role, status, Boolean(isVerified), Boolean(isSuperadmin)]
     );
 
     const created = sanitizeUserRow(rows[0]);
@@ -195,12 +196,12 @@ export const adminApproveVerification = async (req, res) => {
       client.release();
     }
   } catch (e) {
-    console.error("Error aprobando verificación", e);
+    console.error("Error aprobando verificaciÃ³n", e);
     return res.status(500).json({ message: "No se pudo aprobar" });
   }
 };
 
-// --- Disputas: resolución mínima ---
+// --- Disputas: resoluciÃ³n mÃ­nima ---
 export async function resolveDispute(req, res, next) {
   const adminId = req.user.id;
   const { id } = req.params;
@@ -215,7 +216,7 @@ export async function resolveDispute(req, res, next) {
     if (o.status !== 'DISPUTED') { const e = new Error('La orden no está en disputa'); e.status=409; throw e; }
 
     let nextStatus = (result === 'RESOLVED_BUYER') ? 'REFUNDED' : 'RELEASED';
-    // Transición segura: DISPUTED -> {REFUNDED|RELEASED}
+    // TransiciÃ³n segura: DISPUTED -> {REFUNDED|RELEASED}
     const isAllowed = ['REFUNDED','RELEASED'].includes(nextStatus);
     if (!isAllowed) { const e = new Error('Transición no permitida'); e.status=409; throw e; }
 
@@ -252,7 +253,7 @@ export const adminRejectVerification = async (req, res) => {
     await logAudit(req.user?.id, "reject_verification", "verification_requests", id, null);
     return res.json({ ok: true });
   } catch (e) {
-    console.error("Error rechazando verificación", e);
+    console.error("Error rechazando verificaciÃ³n", e);
     return res.status(500).json({ message: "No se pudo rechazar" });
   }
 };
@@ -277,7 +278,7 @@ export async function adminUpdatePayoutStatus(req, res, next) {
   const { status, notes } = req.body || {};
   const allowed = new Set(['pending', 'in_review', 'paid', 'rejected']);
   if (!allowed.has(status)) {
-    return res.status(422).json({ message: 'Estado inv�lido' });
+    return res.status(422).json({ message: 'Estado inválido' });
   }
   try {
     const current = await pool.query('SELECT * FROM payout_requests WHERE id=$1', [id]);
@@ -306,7 +307,7 @@ export async function adminUpdateKycStatus(req, res, next) {
   const { status } = req.body || {};
   const allowed = new Set(['approved', 'rejected', 'pending_review', 'not_submitted']);
   if (!allowed.has(status)) {
-    return res.status(422).json({ message: 'Estado de KYC inv�lido' });
+    return res.status(422).json({ message: 'Estado de KYC inválido' });
   }
   try {
     const { rows } = await pool.query(

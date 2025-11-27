@@ -1,4 +1,4 @@
-import { pool } from "../config/db.js";
+﻿import { pool } from "../config/db.js";
 import { logAudit } from "../utils/audit.js";
 import { canTransition } from "../services/orderState.js";
 import { notify } from "../services/notifications.js";
@@ -6,6 +6,7 @@ import { notifyUsers } from "../services/ws.js";
 import { toPublicUrl } from "../utils/uploads.js";
 import { createDispute } from "./disputeController.js";
 import { insertSystemMessage } from "../services/orderMessages.js";
+import { computeOrderAmounts, withFeeBreakdown } from "../utils/pricing.js";
 
 const AUTO_CONFIRM_DEFAULT_HOURS = Number(process.env.ORDER_AUTO_CONFIRM_HOURS || 24);
 const MIN_DELIVERY_HOURS = 1;
@@ -45,7 +46,7 @@ export async function createOrder(req, res, next) {
       [id]
     );
     if (listing.rowCount === 0) {
-      throw Object.assign(new Error("Publicación no existe"), { status: 404 });
+      throw Object.assign(new Error("X"), { status: 404 });
     }
     const { seller_id, price_clp, stock } = listing.rows[0];
     if (String(seller_id) === String(buyerId)) {
@@ -54,10 +55,12 @@ export async function createOrder(req, res, next) {
     if (stock != null && Number(stock) >= 0 && requestedQty > Number(stock)) {
       throw Object.assign(new Error("No hay stock suficiente"), { status: 409 });
     }
+    const price = Number(price_clp);
+    const totals = computeOrderAmounts(price, requestedQty);
     const { rows } = await client.query(
-      `INSERT INTO orders(listing_id, buyer_id, seller_id, unit_price_clp, quantity, status)
-       VALUES ($1,$2,$3,$4,$5,'CREATED') RETURNING *`,
-      [id, buyerId, seller_id, Number(price_clp), requestedQty]
+      `INSERT INTO orders(listing_id, buyer_id, seller_id, unit_price_clp, quantity, total_clp, status)
+       VALUES ($1,$2,$3,$4,$5,$6,'CREATED') RETURNING *`,
+      [id, buyerId, seller_id, price, requestedQty, totals.total]
     );
     if (stock != null && Number(stock) >= 0) {
       await client.query("UPDATE listings SET stock = stock - $2 WHERE id=$1", [id, requestedQty]);
@@ -94,7 +97,7 @@ export async function startDelivery(req, res, next) {
       throw Object.assign(new Error("No autorizado"), { status: 403 });
     }
     if (o.status !== "PAID_HELD") {
-      throw Object.assign(new Error("Solo puedes iniciar la entrega cuando el pago está retenido"), {
+      throw Object.assign(new Error("Solo puedes iniciar la entrega cuando el pago estÃƒÂ¡ retenido"), {
         status: 409,
       });
     }
@@ -112,7 +115,7 @@ export async function startDelivery(req, res, next) {
       [id, normalizedHours, autoConfirmAt]
     );
 
-    const systemMessage = await insertSystemMessage(client, id, sellerId, "El vendedor inició la entrega.");
+    const systemMessage = await insertSystemMessage(client, id, sellerId, "El vendedor iniciÃƒÂ³ la entrega.");
     await logAudit(sellerId, "ORDER_START_DELIVERY", "order", id, { estimate_hours: normalizedHours });
     await client.query("COMMIT");
 
@@ -198,7 +201,7 @@ export async function deliverOrder(req, res, next) {
       files: filesSaved.length,
     });
     const deliveryMessage =
-      filesSaved.length > 0 ? "El vendedor marcó la entrega y adjuntó nuevas pruebas." : "El vendedor marcó la entrega.";
+      filesSaved.length > 0 ? "El vendedor marcÃƒÂ³ la entrega y adjuntÃƒÂ³ nuevas pruebas." : "El vendedor marcÃƒÂ³ la entrega.";
     const systemMessage = await insertSystemMessage(client, id, sellerId, deliveryMessage);
 
     await client.query("COMMIT");
@@ -241,7 +244,7 @@ export async function confirmOrder(req, res, next) {
       [id, confirmWithoutEvidence]
     );
     await logAudit(buyerId, 'ORDER_CONFIRM', 'order', Number(id), null);
-    const systemMessage = await insertSystemMessage(pool, id, buyerId, "El comprador confirmÃ³ la entrega.");
+    const systemMessage = await insertSystemMessage(pool, id, buyerId, "El comprador confirmÃƒÂƒÃ‚Â³ la entrega.");
     // Notificar al vendedor
     try {
       await notify(o.seller_id, 'ORDER_CONFIRM', { order_id: Number(id) });
@@ -286,14 +289,14 @@ export async function releaseOrderFunds(req, res, next) {
       await client.query(
         `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
          VALUES ($1,$2,$3,$4,$5)`,
-        [o.seller_id, "RELEASE_PAYOUT", amount, id, "Liberaci�n de pago por moderador"]
+        [o.seller_id, "RELEASE_PAYOUT", amount, id, "LiberaciÃ³n de pago por moderador"]
       );
     }
     const systemMessage = await insertSystemMessage(
       client,
       id,
       adminId,
-      "Un moderador liber� el pago al vendedor."
+      "Un moderador liberÃ³ el pago al vendedor."
     );
     await client.query("COMMIT");
     await logAudit(adminId, "ORDER_RELEASE", "order", id, null);
@@ -332,10 +335,11 @@ export async function getOrderDetail(req, res, next) {
   try {
     const userId = req.user.id;
     const { id } = req.params;
-    const isSupportUser = Boolean(req.user?.isSuperadmin) || req.user?.role === 'admin' || req.user?.role === 'moderator';
+    const isSupportUser = Boolean(req.user?.isSuperadmin) || req.user?.role === "admin" || req.user?.role === "moderator";
+
     const order = await pool.query(
       `SELECT o.*,
-              COALESCE(l.title, 'PublicaciÃ³n eliminada') AS listing_title,
+              COALESCE(l.title, 'publicación eliminada') AS listing_title,
               l.description  AS listing_description,
               COALESCE(l.thumbnail_url, l.image_url, '') AS listing_image_url,
               l.price_clp    AS listing_price_clp,
@@ -355,6 +359,7 @@ export async function getOrderDetail(req, res, next) {
     const o = order.rows[0];
     const isBuyer = String(o.buyer_id) === String(userId);
     const isSeller = String(o.seller_id) === String(userId);
+
     const dispute = await pool.query(
       `SELECT d.*,
               COALESCE(m.nombre, m.username, m.email) AS moderator_name
@@ -366,13 +371,25 @@ export async function getOrderDetail(req, res, next) {
       [id]
     );
     const disputeRow = dispute.rows[0] || null;
-    const isModerator =
-      disputeRow &&
-      disputeRow.moderator_id &&
-      String(disputeRow.moderator_id) === String(userId);
+    const disputePayload = disputeRow
+      ? {
+          ...disputeRow,
+          moderator: disputeRow.moderator_id
+            ? {
+                id: disputeRow.moderator_id,
+                name: disputeRow.moderator_name || null,
+                joined_at: disputeRow.moderator_joined_at || null,
+              }
+            : null,
+        }
+      : null;
+
+    const moderatorFromDispute = disputePayload && disputePayload.moderator;
+    const isModerator = moderatorFromDispute && moderatorFromDispute.id && String(moderatorFromDispute.id) === String(userId);
     if (!isBuyer && !isSeller && !isModerator && !isSupportUser) {
       return res.status(403).json({ message: "No autorizado" });
     }
+
     const deliveryFiles = await pool.query(
       `SELECT id, file_url, file_type, created_at
        FROM order_delivery_files
@@ -404,6 +421,7 @@ export async function getOrderDetail(req, res, next) {
     const viewerIsParty = String(o.buyer_id) === String(userId) || String(o.seller_id) === String(userId);
     const viewerCanRate = viewerIsParty && allowedRatingStatuses.has(o.status) && !viewerRatingRow;
     const canViewEvidence = isSeller || isModerator || isSupportUser;
+
     const listingInfo = {
       id: o.listing_id,
       title: o.listing_title,
@@ -412,15 +430,26 @@ export async function getOrderDetail(req, res, next) {
       price_clp: o.listing_price_clp,
       category: o.listing_category,
     };
+
+    const fee_breakdown = withFeeBreakdown(o);
+
     return res.json({
       ...o,
+      total_clp: o.total_clp ?? (fee_breakdown ? fee_breakdown.total : null),
+      fee_breakdown,
       delivery_payload: canViewEvidence ? o.delivery_payload : null,
       delivery_files_count: deliveryFiles.rowCount,
       can_view_delivery_files: canViewEvidence,
       listing: listingInfo,
       delivery_files: canViewEvidence ? deliveryFiles.rows : [],
-      dispute: disputeRow,
-      viewer_role: isBuyer ? "buyer" : isSeller ? "seller" : (isModerator || isSupportUser) ? "moderator" : "guest",
+      dispute: disputePayload,
+      viewer_role: isBuyer
+        ? "buyer"
+        : isSeller
+        ? "seller"
+        : isModerator || isSupportUser
+        ? "moderator"
+        : "guest",
       buyer_rating: buyerRatingRow ? mapRating(buyerRatingRow) : null,
       seller_rating: sellerRatingRow ? mapRating(sellerRatingRow) : null,
       viewer_rating: viewerRatingRow ? mapRating(viewerRatingRow) : null,
@@ -430,12 +459,11 @@ export async function getOrderDetail(req, res, next) {
     next(e);
   }
 }
-
 export async function listMyOrders(req, res, next) {
   try {
     const r = await pool.query(
       `SELECT o.*,
-              COALESCE(l.title, 'PublicaciÃ³n eliminada') AS listing_title,
+              COALESCE(l.title, 'publicación eliminada') AS listing_title,
               COALESCE(l.thumbnail_url, l.image_url, '') AS listing_image_url,
               l.price_clp AS listing_price_clp,
               l.category AS listing_category
@@ -454,7 +482,7 @@ export async function listMySales(req, res, next) {
   try {
     const r = await pool.query(
       `SELECT o.*,
-              COALESCE(l.title, 'PublicaciÃ³n eliminada') AS listing_title,
+              COALESCE(l.title, 'publicación eliminada') AS listing_title,
               COALESCE(l.thumbnail_url, l.image_url, '') AS listing_image_url,
               l.price_clp AS listing_price_clp,
               l.category AS listing_category
@@ -475,7 +503,7 @@ export async function rateOrder(req, res, next) {
   const { score, comment } = req.body || {};
   const numericScore = Number(score);
   if (!Number.isFinite(numericScore) || numericScore < 1 || numericScore > 5) {
-    return res.status(422).json({ message: "La calificaciÃ³n debe estar entre 1 y 5" });
+    return res.status(422).json({ message: "La calificaciÃƒÂƒÃ‚Â³n debe estar entre 1 y 5" });
   }
   const sanitizedComment =
     comment && String(comment).trim().length > 0
@@ -509,7 +537,7 @@ export async function rateOrder(req, res, next) {
       [id, userId]
     );
     if (existing.rowCount > 0) {
-      throw Object.assign(new Error("Ya enviaste una calificaciÃ³n para esta orden"), {
+      throw Object.assign(new Error("Ya enviaste una calificaciÃƒÂƒÃ‚Â³n para esta orden"), {
         status: 409,
       });
     }
@@ -560,6 +588,11 @@ export default {
 # Disputar (comprador)
 # http POST :3001/api/orders/1/dispute Authorization:"Bearer <jwt>" reason="No funciona" evidence_url="https://..."
 */
+
+
+
+
+
 
 
 

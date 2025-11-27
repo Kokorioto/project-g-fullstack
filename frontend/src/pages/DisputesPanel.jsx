@@ -45,6 +45,7 @@ const formatDate = (value) => {
 export default function DisputesPanel() {
   const { user } = useAuth();
   const { addToast } = useToast();
+  const isSupportUser = Boolean(user?.role === 'admin' || user?.role === 'moderator' || user?.isSuperadmin);
   const [searchParams, setSearchParams] = useSearchParams();
   const [formStatus, setFormStatus] = useState(searchParams.get('status') || 'OPEN');
   const [formDisputeId, setFormDisputeId] = useState(searchParams.get('dispute_id') || '');
@@ -140,12 +141,13 @@ export default function DisputesPanel() {
   };
 
   const renderCard = (item) => {
+    const statusOpen = String(item.status || '').toUpperCase() === 'OPEN';
     const statusMeta = disputeStatusMeta[item.status] || disputeStatusMeta.OPEN;
     const orderStatusLabel = orderStatusLabels[item.order_status] || item.order_status;
     const isMine = item.moderator_id && user?.id && String(item.moderator_id) === String(user.id);
-    const requiresAssignment = item.status === 'OPEN' && !item.moderator_id;
-    const canAssign = item.status === 'OPEN' && (!item.moderator_id || isMine || user?.isSuperadmin);
-    const canResolve = item.status === 'OPEN' && (canForceResolve || isMine);
+    const requiresAssignment = statusOpen && !item.moderator_id;
+    const canAssign = statusOpen && isSupportUser;
+    const canResolve = statusOpen && (canForceResolve || isMine);
 
     return (
       <article

@@ -11,6 +11,9 @@ import {
 import { useShop } from "../context/ShopContext";
 import { useAuth } from "../context/AuthContext";
 import { navigateToWebpay } from "../utils/payments";
+import Button from "../components/ui/Button";
+import Card, { CardBody, CardTitle } from "../components/ui/Card";
+import Badge from "../components/ui/Badge";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -18,7 +21,14 @@ export default function ProductDetail() {
   const { user, isAuthenticated } = useAuth();
   const location = useLocation();
   const [editMode, setEditMode] = useState(false);
-  const [form, setForm] = useState({ name: "", description: "", price: "", stock: "", imageUrl: "", status: "published" });
+  const [form, setForm] = useState({
+    name: "",
+    description: "",
+    price: "",
+    stock: "",
+    imageUrl: "",
+    status: "published",
+  });
   const [product, setProduct] = useState(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState("");
@@ -88,9 +98,7 @@ export default function ProductDetail() {
     );
   }
   if (error || !product) {
-    return (
-      <div className="max-w-3xl mx-auto p-6 text-center text-slate-600">{error || "Producto no encontrado"}</div>
-    );
+    return <div className="max-w-3xl mx-auto p-6 text-center text-slate-600">{error || "Producto no encontrado"}</div>;
   }
 
   const vendorRatingValue =
@@ -184,190 +192,211 @@ export default function ProductDetail() {
   } catch {}
   if (!imageUrl) imageUrl = "https://source.unsplash.com/featured/800x600?gaming";
 
+  const stockBadge =
+    Number(product.stock || 0) > 0 ? (
+      <Badge variant="success">En stock</Badge>
+    ) : (
+      <Badge variant="danger">Sin stock</Badge>
+    );
+
+  const statusBadge =
+    product.status === "archived" ? (
+      <Badge variant="warning">Archivado</Badge>
+    ) : (
+      <Badge variant="success">Publicado</Badge>
+    );
+
   return (
-    <div className="container mx-auto px-4 py-8">
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-8">
-        <div>
-          <img src={imageUrl} alt={product.name} className="w-full rounded-xl border object-cover" />
-          {Number(product.stock || 0) <= 0 && (
-            <p className="mt-2 text-sm text-rose-600 font-semibold">Sin stock disponible</p>
-          )}
-          {product.status === "archived" && (
-            <p className="mt-1 text-xs text-amber-600">Producto inactivo (archivado).</p>
-          )}
-        </div>
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900 mb-2">{product.name}</h1>
-          <p className="text-slate-600 mb-4">{product.description}</p>
-          <p className="text-lg font-bold text-indigo-600 mb-4">
-            {Number(product.price || 0).toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}
-          </p>
-          <div className="mb-4">
-            <label className="text-sm font-medium text-slate-700">Cantidad</label>
-            <input
-              type="number"
-              min={1}
-              max={product?.stock && Number(product.stock) > 0 ? Number(product.stock) : 1}
-              value={quantity}
-              onChange={(e) => setQuantity(Number(e.target.value) || 1)}
-              className="w-full rounded-lg border border-slate-300 px-3 py-2"
-            />
-            {product.stock ? (
-              <p className="text-xs text-slate-500 mt-1">Stock disponible: {product.stock}</p>
-            ) : (
-              <p className="text-xs text-rose-500 mt-1">Sin stock</p>
-            )}
+    <div className="space-y-8">
+      <Card>
+        <CardBody className="grid grid-cols-1 gap-8 lg:grid-cols-2">
+          <div className="space-y-4">
+            <div className="overflow-hidden rounded-2xl border border-slate-200 bg-slate-50">
+              <img src={imageUrl} alt={product.name} className="w-full h-80 object-cover" />
+            </div>
+            <div className="flex flex-wrap items-center gap-2 text-sm text-slate-600">
+              {stockBadge}
+              {statusBadge}
+              {vendorRatingLabel && <Badge variant="warning">★ {vendorRatingLabel}</Badge>}
+              <p>Vendedor: {product.vendorName || "Desconocido"}</p>
+              {product.vendorTotalSales != null && <p>{product.vendorTotalSales} ventas completadas</p>}
+            </div>
           </div>
 
-          {isOwner ? (
-            <div className="space-x-2">
-              <button
-                type="button"
-                onClick={() => setEditMode((v) => !v)}
-                className="inline-flex items-center bg-slate-900 text-white px-4 py-2 rounded-lg hover:bg-slate-800"
-              >
-                {editMode ? "Cancelar" : "Gestionar"}
-              </button>
-              <button
-                type="button"
-                className="inline-flex items-center bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700"
+          <div className="space-y-4">
+            <div className="space-y-2">
+              <CardTitle className="text-2xl">{product.name}</CardTitle>
+              {product.gameName && <p className="text-sm text-indigo-600 font-semibold">Juego: {product.gameName}</p>}
+              <p className="text-slate-600 leading-relaxed">{product.description}</p>
+            </div>
+
+            <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 space-y-3">
+              <p className="text-sm text-slate-500">Precio</p>
+              <p className="text-3xl font-bold text-indigo-600">
+                {Number(product.price || 0).toLocaleString("es-CL", {
+                  style: "currency",
+                  currency: "CLP",
+                  minimumFractionDigits: 0,
+                })}
+              </p>
+              <div className="space-y-1">
+                <label className="text-sm font-medium text-slate-700">Cantidad</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={product?.stock && Number(product.stock) > 0 ? Number(product.stock) : 1}
+                  value={quantity}
+                  onChange={(e) => setQuantity(Number(e.target.value) || 1)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                />
+                {product.stock ? (
+                  <p className="text-xs text-slate-500">Stock disponible: {product.stock}</p>
+                ) : (
+                  <p className="text-xs text-rose-500">Sin stock</p>
+                )}
+              </div>
+
+              {isOwner ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" onClick={() => setEditMode((v) => !v)}>
+                    {editMode ? "Cancelar" : "Gestionar"}
+                  </Button>
+                  <Button
+                    variant="danger"
+                    onClick={async () => {
+                      if (!window.confirm("¿Eliminar este producto?")) return;
+                      try {
+                        await deleteProduct(product.id);
+                        removeProduct(product.id);
+                        window.history.length > 1 ? window.history.back() : (window.location.href = "/dashboard");
+                      } catch (e) {
+                        alert("No se pudo eliminar el producto");
+                      }
+                    }}
+                  >
+                    Eliminar
+                  </Button>
+                </div>
+              ) : (
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Button variant="secondary" className="w-full" onClick={handleContactSeller} disabled={questionBusy}>
+                    Consultar vendedor
+                  </Button>
+                  <Button
+                    className="w-full"
+                    onClick={handleBuyNow}
+                    disabled={creatingOrder || Number(product.stock || 0) <= 0}
+                  >
+                    {Number(product.stock || 0) <= 0 ? "Sin stock" : creatingOrder ? "Generando orden..." : "Comprar ahora"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        </CardBody>
+      </Card>
+
+      {isOwner && editMode && (
+        <Card>
+          <CardBody className="space-y-4">
+            <CardTitle>Editar producto</CardTitle>
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Nombre</label>
+                <input
+                  type="text"
+                  value={form.name}
+                  onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
+                  className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Precio (CLP)</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={form.price}
+                  onChange={(e) => setForm((p) => ({ ...p, price: e.target.value }))}
+                  className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Stock</label>
+                <input
+                  type="number"
+                  min="0"
+                  value={form.stock}
+                  onChange={(e) => setForm((p) => ({ ...p, stock: e.target.value }))}
+                  className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Imagen (URL o dataURL)</label>
+                <input
+                  type="text"
+                  value={form.imageUrl}
+                  onChange={(e) => setForm((p) => ({ ...p, imageUrl: e.target.value }))}
+                  className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block text-sm font-medium text-slate-700">Estado</label>
+                <select
+                  value={form.status}
+                  onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
+                  className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
+                >
+                  <option value="published">Publicado</option>
+                  <option value="archived">Inactivo / archivado</option>
+                </select>
+              </div>
+              <div className="md:col-span-2">
+                <label className="block text-sm font-medium text-slate-700">Descripción</label>
+                <textarea
+                  rows={4}
+                  value={form.description}
+                  onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
+                  className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="pt-2">
+              <Button
                 onClick={async () => {
-                  if (!window.confirm("¿Eliminar este producto?")) return;
                   try {
-                    await deleteProduct(product.id);
-                    removeProduct(product.id);
-                    window.history.length > 1 ? window.history.back() : (window.location.href = "/dashboard");
+                    const payload = {
+                      name: form.name,
+                      description: form.description,
+                      price: Number(form.price),
+                      stock: form.stock === "" ? undefined : Number(form.stock),
+                      imageUrl: form.imageUrl || undefined,
+                      status: form.status,
+                    };
+                    const { data } = await updateProduct(product.id, payload);
+                    setProduct(data);
+                    updateProductLocal(data);
+                    setEditMode(false);
                   } catch (e) {
-                    alert("No se pudo eliminar el producto");
+                    alert(e?.response?.data?.message || "No se pudo actualizar el producto");
                   }
                 }}
               >
-                Eliminar
-              </button>
+                Guardar cambios
+              </Button>
             </div>
-          ) : (
-            <div className="flex gap-2">
-              <button
-                type="button"
-                className="bg-white border px-4 py-2 rounded-lg hover:bg-slate-50 disabled:opacity-60"
-                onClick={handleContactSeller}
-                disabled={questionBusy}
-              >
-                Consultar vendedor
-              </button>
-              <button
-                type="button"
-                className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
-                onClick={handleBuyNow}
-                disabled={creatingOrder || Number(product.stock || 0) <= 0}
-              >
-                {Number(product.stock || 0) <= 0 ? "Sin stock" : creatingOrder ? "Generando orden..." : "Comprar ahora"}
-              </button>
-            </div>
-          )}
-        </div>
-      </div>
-
-      {isOwner && editMode && (
-        <div className="mt-8 border rounded-xl p-4 bg-white space-y-4">
-          <h2 className="text-lg font-semibold">Editar producto</h2>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Nombre</label>
-              <input
-                type="text"
-                value={form.name}
-                onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Precio (CLP)</label>
-              <input
-                type="number"
-                min="0"
-                value={form.price}
-                onChange={(e) => setForm((p) => ({ ...p, price: e.target.value }))}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Stock</label>
-              <input
-                type="number"
-                min="0"
-                value={form.stock}
-                onChange={(e) => setForm((p) => ({ ...p, stock: e.target.value }))}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Imagen (URL o dataURL)</label>
-              <input
-                type="text"
-                value={form.imageUrl}
-                onChange={(e) => setForm((p) => ({ ...p, imageUrl: e.target.value }))}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
-              />
-            </div>
-            <div>
-              <label className="block text-sm font-medium text-slate-700">Estado</label>
-              <select
-                value={form.status}
-                onChange={(e) => setForm((p) => ({ ...p, status: e.target.value }))}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
-              >
-                <option value="published">Publicado</option>
-                <option value="archived">Inactivo / archivado</option>
-              </select>
-            </div>
-            <div className="md:col-span-2">
-              <label className="block text-sm font-medium text-slate-700">Descripción</label>
-              <textarea
-                rows={4}
-                value={form.description}
-                onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
-                className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2"
-              />
-            </div>
-          </div>
-          <div className="mt-4">
-            <button
-              type="button"
-              className="inline-flex items-center bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700"
-              onClick={async () => {
-                try {
-                  const payload = {
-                    name: form.name,
-                    description: form.description,
-                    price: Number(form.price),
-                    stock: form.stock === "" ? undefined : Number(form.stock),
-                    imageUrl: form.imageUrl || undefined,
-                    status: form.status,
-                  };
-                  const { data } = await updateProduct(product.id, payload);
-                  setProduct(data);
-                  updateProductLocal(data);
-                  setEditMode(false);
-                } catch (e) {
-                  alert(e?.response?.data?.message || "No se pudo actualizar el producto");
-                }
-              }}
-            >
-              Guardar cambios
-            </button>
-          </div>
-        </div>
+          </CardBody>
+        </Card>
       )}
 
-      <div
-        id="preguntas"
-        className="mt-10 rounded-xl border border-dashed border-slate-300 bg-white/60 p-4 text-sm text-slate-600"
-      >
-        ¿Tienes dudas antes de comprar? Usa el botón <span className="font-semibold">"Consultar vendedor"</span> para
-        enviar tu pregunta. Recibirás una respuesta en este mismo sitio y podrás continuar con la compra cuando estés
-        listo.
-      </div>
+      <Card id="preguntas" className="border-dashed border-slate-300 bg-white/80">
+        <CardBody className="text-sm text-slate-600 space-y-2">
+          <p className="font-semibold text-slate-900">¿Tienes dudas antes de comprar?</p>
+          <p>
+            Usa el botón <span className="font-semibold">"Consultar vendedor"</span> para enviar tu pregunta. Recibirás
+            una respuesta en este mismo sitio y podrás continuar con la compra cuando estés listo.
+          </p>
+        </CardBody>
+      </Card>
 
       {questionOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center px-4">
@@ -394,21 +423,12 @@ export default function ProductDetail() {
               className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
             />
             <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setQuestionOpen(false)}
-                className="px-4 py-2 rounded-lg border border-slate-200 text-sm text-slate-600 hover:bg-slate-50"
-              >
+              <Button variant="secondary" onClick={() => setQuestionOpen(false)}>
                 Cancelar
-              </button>
-              <button
-                type="button"
-                onClick={submitQuestion}
-                disabled={questionBusy}
-                className="px-4 py-2 rounded-lg bg-indigo-600 text-white text-sm font-semibold hover:bg-indigo-500 disabled:opacity-60"
-              >
+              </Button>
+              <Button onClick={submitQuestion} disabled={questionBusy}>
                 {questionBusy ? "Enviando..." : "Enviar"}
-              </button>
+              </Button>
             </div>
           </div>
         </div>

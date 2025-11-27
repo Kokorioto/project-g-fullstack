@@ -2,8 +2,11 @@ import React, { useEffect, useMemo, useState } from "react";
 import apiClient, { listAuctions, listGames } from "../services/api";
 import { Link } from "react-router-dom";
 import { useShop } from "../context/ShopContext";
+import Button from "../components/ui/Button";
+import Card, { CardBody, CardHeader, CardTitle } from "../components/ui/Card";
+import Badge from "../components/ui/Badge";
 
-const CATEGORY_OPTIONS = ["Cuentas", "Ãtems", "DiseÃ±os", "Coaching", "Servicios Creativos"];
+const CATEGORY_OPTIONS = ["Cuentas", "Ítems", "Diseños", "Coaching", "Servicios Creativos"];
 
 const formatCurrency = new Intl.NumberFormat("es-CL", {
   style: "currency",
@@ -100,14 +103,7 @@ export default function Catalogo() {
     setMaxPrice("");
     setSelectedGame("");
     setSortOption("newest");
-    fetchProducts({
-      search: "",
-      categories: [],
-      minPrice: "",
-      maxPrice: "",
-      sort: "newest",
-      page: 1,
-    });
+    fetchProducts({ search: "", categories: [], minPrice: "", maxPrice: "", sort: "newest", page: 1 });
   };
 
   const handlePageChange = (direction) => {
@@ -158,14 +154,13 @@ export default function Catalogo() {
         <div className="relative">
           <img src={thumb} alt={auction.host_name || "Subasta en vivo"} className="h-40 w-full object-cover" />
           <span className="absolute top-2 left-2 rounded-full bg-emerald-500 text-white text-[11px] font-semibold px-3 py-1">
-            LIVE Â· {auction.viewer_count ?? auction.viewerCount ?? 0}
+            LIVE • {auction.viewer_count ?? auction.viewerCount ?? 0}
           </span>
         </div>
         <div className="p-4 space-y-1">
           <p className="text-xs uppercase tracking-wide text-indigo-600 font-semibold">Subasta en vivo</p>
           <h3 className="text-base font-semibold text-slate-900">
-            {(auction.host_name || auction.host || "AnfitriÃ³n")} Â·{" "}
-            {formatCurrency.format(Number(auction.current_bid ?? auction.currentBid ?? auction.start_amount ?? 0))}
+            {(auction.host_name || auction.host || "Anfitrión")} • {formatCurrency.format(Number(auction.current_bid ?? auction.currentBid ?? auction.start_amount ?? 0))}
           </h3>
           <p className="text-xs text-slate-500">{formatTimeLeft(auction.ends_at || auction.endsAt)}</p>
           <p className="text-xs text-slate-500">
@@ -183,7 +178,7 @@ export default function Catalogo() {
         if (imageUrl && imageUrl.startsWith("/uploads")) {
           imageUrl = baseApi + imageUrl;
         }
-        if (!imageUrl) imageUrl = buildPlaceholderImage(product.category);
+        if (!imageUrl) imageUrl = buildPlaceholderImage(product.category || "gaming");
         const publishedAt = product.createdAt ? new Date(product.createdAt) : null;
         const productName = product.name || product.title;
         const productDescription = product.description || product.summary || "";
@@ -198,220 +193,213 @@ export default function Catalogo() {
             ? vendorRatingValue.toFixed(1)
             : null;
         return (
-          <div
-            key={product.id}
-            className="border rounded-lg bg-white shadow hover:shadow-lg transition p-4 flex flex-col"
-          >
-            <img
-              src={imageUrl}
-              alt={productName}
-              className="mb-3 w-full h-44 object-cover rounded"
-              loading="lazy"
-            />
-            <h3 className="font-semibold text-lg mb-1 text-slate-900">{productName}</h3>
-            <p className="text-slate-600 text-sm mb-2 line-clamp-3">{productDescription}</p>
-            <p className="text-slate-900 font-bold text-base mb-2">
-              {formatCurrency.format(Number(product.price || 0))}
-            </p>
-            <div className="flex items-center justify-between text-xs text-slate-500 mb-1">
-              {product.vendorId ? (
-                <Link
-                  to={`/perfil-publico/${product.vendorId}`}
-                  className="text-indigo-600 hover:underline font-semibold"
-                >
-                  {product.vendorName || "Vendedor"}
+          <Card key={product.id} className="flex flex-col h-full">
+            <img src={imageUrl} alt={productName} className="w-full h-44 object-cover rounded-t-2xl" loading="lazy" />
+            <CardBody className="flex flex-col gap-2 flex-1">
+              <div className="flex items-start justify-between gap-3">
+                <div className="space-y-1">
+                  <p className="text-xs uppercase text-indigo-600 font-semibold">{product.category || "General"}</p>
+                  <h3 className="text-lg font-semibold text-slate-900 line-clamp-2">{productName}</h3>
+                  {product.gameName && <p className="text-xs text-slate-500">Juego: {product.gameName}</p>}
+                </div>
+                {vendorRatingLabel ? (
+                  <Badge variant="warning" className="shrink-0">
+                    ? {vendorRatingLabel}
+                  </Badge>
+                ) : (
+                  <Badge variant="neutral" className="shrink-0">
+                    Sin rating
+                  </Badge>
+                )}
+              </div>
+              <p className="text-sm text-slate-600 line-clamp-3">{productDescription}</p>
+              <div className="flex items-center justify-between">
+                <p className="text-lg font-bold text-slate-900">
+                  {formatCurrency.format(Number(product.price || 0))}
+                </p>
+                <p className="text-xs text-slate-500">
+                  Publicado el {publishedAt ? publishedAt.toLocaleDateString("es-CL") : "--"}
+                </p>
+              </div>
+              <div className="text-xs text-slate-500 space-y-1">
+                <p>{product.deliveryTimeHours ? `Entrega estimada: ${product.deliveryTimeHours} hrs` : ""}</p>
+                <p>{product.stock ? `Stock disponible: ${product.stock}` : "Sin stock"}</p>
+                <p>{product.vendorTotalSales || 0} ventas completadas</p>
+              </div>
+              <div className="mt-auto flex gap-2 pt-2">
+                <Link to={`/productos/${product.id}`} className="flex-1">
+                  <Button className="w-full">Comprar / ver detalle</Button>
                 </Link>
-              ) : (
-                <span>{product.vendorName || "Vendedor"}</span>
-              )}
-              {vendorRatingLabel ? (
-                <span className="inline-flex items-center gap-1 text-amber-600 font-semibold">
-                  â˜… {vendorRatingLabel}
-                  <span className="text-[0.65rem] text-slate-400">({product.vendorRatingCount || 0})</span>
-                </span>
-              ) : (
-                <span className="text-slate-400">Sin calificaciones</span>
-              )}
-            </div>
-            <p className="text-[0.7rem] text-slate-400 mb-2">{product.vendorTotalSales || 0} ventas completadas</p>
-            {product.gameName && <p className="text-xs text-slate-500 mb-1">Juego: {product.gameName}</p>}
-            <p className="text-xs uppercase tracking-wide text-indigo-600 font-semibold mb-2">
-              {product.category || "General"}
-            </p>
-            <div className="text-xs text-slate-500 mb-3 space-y-1">
-              <p>Publicado el {publishedAt ? publishedAt.toLocaleDateString("es-CL") : "--"}</p>
-              {product.deliveryTimeHours ? <p>Entrega estimada: {product.deliveryTimeHours} hrs</p> : null}
-              {product.stock ? <p>Stock disponible: {product.stock}</p> : <p className="text-rose-500">Sin stock</p>}
-            </div>
-            <div className="mt-auto flex gap-2">
-              <Link
-                to={`/productos/${product.id}`}
-                className="flex-1 bg-indigo-600 text-white text-sm font-semibold text-center rounded-lg px-3 py-2 hover:bg-indigo-700"
-              >
-                Comprar / ver detalle
-              </Link>
-              <Link
-                to={`/perfil-publico/${product.vendorId || ""}`}
-                className="flex-1 bg-white border text-sm font-semibold text-slate-700 text-center rounded-lg px-3 py-2 hover:bg-slate-50"
-              >
-                Consultar vendedor
-              </Link>
-            </div>
-          </div>
+                <Link to={`/perfil-publico/${product.vendorId || ""}`} className="flex-1">
+                  <Button variant="secondary" className="w-full">
+                    Consultar vendedor
+                  </Button>
+                </Link>
+              </div>
+            </CardBody>
+          </Card>
         );
       }),
     [products, baseApi]
   );
 
   return (
-    <div className="max-w-6xl mx-auto px-4 py-10 space-y-6">
-      <header className="bg-gradient-to-r from-indigo-500 to-purple-500 text-white rounded-3xl p-6 shadow">
-        <h1 className="text-2xl font-semibold mb-2">Encuentra cuentas, Ã­tems y servicios digitales</h1>
-        <p className="text-sm text-white/80">
-          Filtra por categorÃ­a, precio o busca ofertas verificadas por la comunidad.
-        </p>
-      </header>
+    <div className="space-y-8">
+      <Card className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white shadow-lg">
+        <CardBody className="space-y-2">
+          <h1 className="text-3xl font-bold">Encuentra cuentas, ítems y servicios digitales</h1>
+          <p className="text-sm text-white/80">
+            Filtra por categoría, precio o busca ofertas verificadas por la comunidad.
+          </p>
+        </CardBody>
+      </Card>
 
       <div className="grid grid-cols-1 lg:grid-cols-[320px_1fr] gap-6">
         <aside className="space-y-6">
-          <div className="bg-white border border-slate-200 rounded-xl p-4 shadow-sm space-y-4">
-            <h2 className="text-xl font-semibold text-slate-900">Filtros</h2>
-            <section>
-              <h2 className="font-semibold text-slate-800 mb-3">Juego</h2>
-              <select
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                value={selectedGame}
-                onChange={(event) => setSelectedGame(event.target.value)}
-              >
-                <option value="">Todos</option>
-                {normalizedGames.map((game) => {
-                  const value = game.slug || game.name || game.id;
-                  return (
-                    <option key={value} value={value}>
-                      {game.name}
-                    </option>
-                  );
-                })}
-              </select>
-            </section>
+          <Card className="shadow-sm">
+            <CardBody className="space-y-4">
+              <CardTitle>Filtros</CardTitle>
 
-            <section>
-              <h2 className="font-semibold text-slate-800 mb-3">CategorÃ­as</h2>
-              <div className="space-y-2">
-                {CATEGORY_OPTIONS.map((category) => (
-                  <label key={category} className="flex items-center space-x-3 text-sm text-slate-700">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 text-indigo-600 border-slate-300 rounded"
-                      checked={selectedCategories.includes(category)}
-                      onChange={() => handleCategoryChange(category)}
-                    />
-                    <span>{category}</span>
-                  </label>
-                ))}
-              </div>
-            </section>
-
-            <section>
-              <h2 className="font-semibold text-slate-800 mb-3">Precio en CLP</h2>
-              <div className="flex items-center gap-3">
+              <section className="space-y-2">
+                <h2 className="font-semibold text-slate-800">Búsqueda</h2>
                 <input
-                  type="number"
-                  min="0"
-                  placeholder="MÃ­nimo"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  value={minPrice}
-                  onChange={(event) => setMinPrice(event.target.value)}
-                  autoComplete="off"
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Busca por título o juego"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 />
-                <span className="text-slate-400">-</span>
-                <input
-                  type="number"
-                  min="0"
-                  placeholder="MÃ¡ximo"
-                  className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                  value={maxPrice}
-                  onChange={(event) => setMaxPrice(event.target.value)}
-                  autoComplete="off"
-                />
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-semibold text-slate-800">Juego</h2>
+                <select
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  value={selectedGame}
+                  onChange={(event) => setSelectedGame(event.target.value)}
+                >
+                  <option value="">Todos</option>
+                  {normalizedGames.map((game) => {
+                    const value = game.slug || game.name || game.id;
+                    return (
+                      <option key={value} value={value}>
+                        {game.name}
+                      </option>
+                    );
+                  })}
+                </select>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-semibold text-slate-800">Categorías</h2>
+                <div className="space-y-2">
+                  {CATEGORY_OPTIONS.map((category) => (
+                    <label key={category} className="flex items-center space-x-3 text-sm text-slate-700">
+                      <input
+                        type="checkbox"
+                        className="h-4 w-4 text-indigo-600 border-slate-300 rounded"
+                        checked={selectedCategories.includes(category)}
+                        onChange={() => handleCategoryChange(category)}
+                      />
+                      <span>{category}</span>
+                    </label>
+                  ))}
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-semibold text-slate-800">Precio en CLP</h2>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Mínimo"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    value={minPrice}
+                    onChange={(event) => setMinPrice(event.target.value)}
+                    autoComplete="off"
+                  />
+                  <span className="text-slate-400">-</span>
+                  <input
+                    type="number"
+                    min="0"
+                    placeholder="Máximo"
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                    value={maxPrice}
+                    onChange={(event) => setMaxPrice(event.target.value)}
+                    autoComplete="off"
+                  />
+                </div>
+              </section>
+
+              <section className="space-y-2">
+                <h2 className="font-semibold text-slate-800">Ordenar por</h2>
+                <select
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                  value={sortOption}
+                  onChange={(event) => setSortOption(event.target.value)}
+                >
+                  <option value="newest">Novedades</option>
+                  <option value="price_asc">Precio: menor a mayor</option>
+                  <option value="price_desc">Precio: mayor a menor</option>
+                  <option value="name">Nombre</option>
+                </select>
+              </section>
+
+              <div className="flex flex-col gap-2">
+                <Button onClick={handleApplyFilters}>Aplicar filtros</Button>
+                <Button variant="secondary" onClick={handleResetFilters}>
+                  Limpiar
+                </Button>
               </div>
-            </section>
-
-            <section>
-              <h2 className="font-semibold text-slate-800 mb-3">Ordenar por</h2>
-              <select
-                className="w-full border border-slate-300 rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                value={sortOption}
-                onChange={(event) => setSortOption(event.target.value)}
-              >
-                <option value="newest">Novedades</option>
-                <option value="price_asc">Precio: menor a mayor</option>
-                <option value="price_desc">Precio: mayor a menor</option>
-                <option value="name">Nombre</option>
-              </select>
-            </section>
-
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                className="w-full bg-indigo-600 text-white py-2 rounded-lg hover:bg-indigo-700 transition"
-                onClick={handleApplyFilters}
-              >
-                Aplicar filtros
-              </button>
-              <button
-                type="button"
-                className="w-full bg-slate-100 text-slate-700 py-2 rounded-lg hover:bg-slate-200 transition"
-                onClick={handleResetFilters}
-              >
-                Limpiar
-              </button>
-            </div>
-          </div>
+            </CardBody>
+          </Card>
         </aside>
 
         <main className="flex-1 space-y-6">
           {liveAuctions.length > 0 && (
-            <section className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm">
-              <div className="flex items-center justify-between mb-3">
-                <div>
-                  <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wide">Live ahora</p>
-                  <h2 className="text-xl font-semibold text-slate-900">Subastas en curso</h2>
-                  <p className="text-sm text-slate-500">Participa o mira las salas activas.</p>
+            <Card>
+              <CardBody>
+                <div className="flex items-center justify-between mb-3">
+                  <div>
+                    <p className="text-xs font-semibold text-emerald-600 uppercase tracking-wide">Live ahora</p>
+                    <h2 className="text-xl font-semibold text-slate-900">Subastas en curso</h2>
+                    <p className="text-sm text-slate-500">Participa o mira las salas activas.</p>
+                  </div>
+                  <Link to="/subasta" className="text-sm font-semibold text-indigo-600 hover:text-indigo-500">
+                    Ver todas
+                  </Link>
                 </div>
-                <Link to="/subasta" className="text-sm font-semibold text-indigo-600 hover:text-indigo-500">
-                  Ver todas
-                </Link>
-              </div>
-              <div className="flex gap-4 overflow-x-auto pb-2">
-                {liveAuctions.map((auction, idx) => (
-                  <React.Fragment key={auction.id || idx}>{auctionCard(auction)}</React.Fragment>
-                ))}
-              </div>
-            </section>
+                <div className="flex gap-4 overflow-x-auto pb-2">
+                  {liveAuctions.map((auction, idx) => (
+                    <React.Fragment key={auction.id || idx}>{auctionCard(auction)}</React.Fragment>
+                  ))}
+                </div>
+              </CardBody>
+            </Card>
           )}
 
           <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
             <p className="text-sm text-slate-600">
-              {meta.totalItems} resultados Â· PÃ¡gina {meta.page} de {meta.totalPages}
+              {meta.totalItems} resultados • Página {meta.page} de {meta.totalPages}
             </p>
             <div className="flex gap-2">
-              <button
-                type="button"
-                className="px-4 py-2 border border-slate-300 rounded-lg text-sm text-slate-700 disabled:opacity-50"
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => handlePageChange("prev")}
                 disabled={isLoadingProducts || meta.page === 1}
               >
                 Anterior
-              </button>
-              <button
-                type="button"
-                className="px-4 py-2 border border-slate-300 rounded-lg text-sm text-slate-700 disabled:opacity-50"
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
                 onClick={() => handlePageChange("next")}
                 disabled={isLoadingProducts || !meta.hasMore}
               >
                 Siguiente
-              </button>
+              </Button>
             </div>
           </div>
 
@@ -424,9 +412,11 @@ export default function Catalogo() {
               {productCards}
             </div>
           ) : (
-            <div className="bg-white border border-dashed border-slate-300 rounded-xl p-12 text-center text-slate-500">
-              No encontramos resultados con los filtros seleccionados. Ajusta tu bÃºsqueda e intÃ©ntalo nuevamente.
-            </div>
+            <Card className="border-dashed border-slate-300 bg-slate-50 text-center">
+              <CardBody className="py-12 text-slate-500">
+                No encontramos resultados con los filtros seleccionados. Ajusta tu búsqueda e inténtalo nuevamente.
+              </CardBody>
+            </Card>
           )}
         </main>
       </div>

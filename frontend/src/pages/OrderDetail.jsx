@@ -116,6 +116,7 @@ export default function OrderDetail() {
   const [ratingForm, setRatingForm] = useState({ score: "5", comment: "" });
   const [ratingBusy, setRatingBusy] = useState(false);
   const [ratingError, setRatingError] = useState("");
+  const [showFees, setShowFees] = useState(false);
   const [joinBusy, setJoinBusy] = useState(false);
   const [resolveBusy, setResolveBusy] = useState("");
   const [releaseBusy, setReleaseBusy] = useState(false);
@@ -124,11 +125,24 @@ export default function OrderDetail() {
   const [msgLoading, setMsgLoading] = useState(true);
   const [msgError, setMsgError] = useState("");
   const msgListRef = useRef(null);
-
   const navigate = useNavigate();
   const { user } = useAuth();
   const { addToast } = useToast();
-  const parseError = (err, fallback = "No pudimos completar la acción. Inténtalo otra vez.") =>
+  const disputeModerator =
+    order?.dispute?.moderator ||
+    (order?.dispute?.moderator_id
+      ? {
+          id: order.dispute.moderator_id,
+          name: order.dispute.moderator_name || null,
+          joined_at: order.dispute.moderator_joined_at || null,
+        }
+      : null);
+  const disputeModeratorId = disputeModerator?.id || null;
+  const disputeStatus = order?.dispute?.status || null;
+  const hasAssignedModerator = Boolean(disputeModeratorId);
+  const isAssignedModerator =
+    Boolean(disputeModeratorId && user?.id && String(disputeModeratorId) === String(user.id));
+  const parseError = (err, fallback = "No pudimos completar la acciÃ³n. IntÃ©ntalo otra vez.") =>
     err?.response?.data?.message || err?.message || fallback;
 
   const isSupportUser = useMemo(() => {
@@ -142,19 +156,15 @@ export default function OrderDetail() {
   }, [user, order?.viewer_role]);
   const canJoinAsModerator = useMemo(() => {
     if (!isSupportUser) return false;
-    if (!order?.dispute) return false;
-    return order.dispute.status === "OPEN" && !order.dispute.moderator_id;
-  }, [isSupportUser, order]);
+    if (!disputeStatus) return false;
+    return disputeStatus === "OPEN" && !hasAssignedModerator;
+  }, [isSupportUser, disputeStatus, hasAssignedModerator]);
   const canResolveDispute = useMemo(() => {
-    if (!order?.dispute || order.dispute.status !== "OPEN") return false;
+    if (disputeStatus !== "OPEN") return false;
     if (!isSupportUser) return false;
-    const assigned = order.dispute.moderator_id;
-    if (!assigned) {
-      return Boolean(user?.role === "admin" || user?.isSuperadmin);
-    }
-    if (user?.id && String(assigned) === String(user.id)) return true;
+    if (user?.id && disputeModeratorId && String(disputeModeratorId) === String(user.id)) return true;
     return Boolean(user?.isSuperadmin || user?.role === "admin");
-  }, [order?.dispute, isSupportUser, user?.id, user?.isSuperadmin, user?.role]);
+  }, [disputeStatus, isSupportUser, disputeModeratorId, user?.id, user?.isSuperadmin, user?.role]);
 
   const statusLabel = useMemo(() => {
     const s = order?.status;
@@ -192,7 +202,12 @@ export default function OrderDetail() {
       const { data } = await listOrderMessages(order.id);
       setMessages(Array.isArray(data) ? data : []);
     } catch (err) {
-      setMsgError(parseError(err, "No se pudieron cargar los mensajes de la orden."));
+      const status = err?.response?.status;
+      if (status === 403) {
+        setMsgError("No autorizado para el chat. Si eres soporte, acepta la disputa primero.");
+      } else {
+        setMsgError(parseError(err, "No se pudieron cargar los mensajes de la orden."));
+      }
     } finally {
       setMsgLoading(false);
     }
@@ -247,7 +262,7 @@ export default function OrderDetail() {
     setConfirmModal({
       open: true,
       title: "Iniciar entrega",
-      description: "Notificaremos al comprador y quedará registro en el chat.",
+      description: "Notificaremos al comprador y quedarÃ¡ registro en el chat.",
       action: async () => {
         await startDelivery(order.id);
         await load();
@@ -260,7 +275,7 @@ export default function OrderDetail() {
     setConfirmModal({
       open: true,
       title: "Marcar entrega",
-      description: "Envía un mensaje de entrega y archivos si es necesario.",
+      description: "EnvÃ­a un mensaje de entrega y archivos si es necesario.",
       content: (
         <div className="space-y-2">
           <input
@@ -299,8 +314,8 @@ export default function OrderDetail() {
     if (!order) return;
     setConfirmModal({
       open: true,
-      title: "Confirmar recepción",
-      description: "Esto liberará el pago al vendedor tras la validación.",
+      title: "Confirmar recepciÃ³n",
+      description: "Esto liberarÃ¡ el pago al vendedor tras la validaciÃ³n.",
       action: async () => {
         await confirmOrder(order.id);
         await load();
@@ -330,14 +345,20 @@ export default function OrderDetail() {
     }
   };
 
-  const joinAsModerator = async () => {
+  const joinAsModerator = async (silent = false) => {
     if (!order?.dispute?.id) return;
     setJoinBusy(true);
     try {
       await assignDisputeModerator(order.dispute.id);
       await load();
+      await loadMessages();
+      if (!silent) {
+        addToast("Asignaste la disputa correctamente", "success");
+      }
     } catch (err) {
-      addToast(parseError(err, "No se pudo asignar la disputa"), "error");
+      if (!silent) {
+        addToast(parseError(err, "No se pudo asignar la disputa"), "error");
+      }
     } finally {
       setJoinBusy(false);
     }
@@ -347,10 +368,10 @@ export default function OrderDetail() {
     if (!order?.dispute?.id) return;
     const confirmText =
       decision === "buyer_win"
-        ? "Resolverás a favor del comprador y se reembolsará el pago. ¿Confirmas?"
-        : "Resolverás a favor del vendedor y se liberará el pago. ¿Confirmas?";
+        ? "ResolverÃ¡s a favor del comprador y se reembolsarÃ¡ el pago. Â¿Confirmas?"
+        : "ResolverÃ¡s a favor del vendedor y se liberarÃ¡ el pago. Â¿Confirmas?";
     if (!window.confirm(confirmText)) return;
-    const note = window.prompt("Describe brevemente tu decisión (opcional):", "") || "";
+    const note = window.prompt("Describe brevemente tu decisiÃ³n (opcional):", "") || "";
     setResolveBusy(decision);
     try {
       await resolveDispute(order.dispute.id, {
@@ -391,18 +412,79 @@ export default function OrderDetail() {
       });
       await load();
     } catch (err) {
-      setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificación");
+      setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificaciÃ³n");
     } finally {
       setRatingBusy(false);
+    }
+  };
+
+  const formatDateTime = (value) => {
+    if (!value) return null;
+    try {
+      const parsed = new Date(value);
+      if (Number.isNaN(parsed.getTime())) return null;
+      return parsed.toLocaleString("es-CL");
+    } catch {
+      return null;
     }
   };
 
   const ratingStars = (value) => {
     const total = 5;
     const normalized = Math.max(0, Math.min(total, Math.round(Number(value) || 0)));
-    return "★".repeat(normalized) + "☆".repeat(total - normalized);
+    return "?".repeat(normalized) + "?".repeat(total - normalized);
   };
 
+  const formatCurrency = (value) =>
+    (Number(value) || 0).toLocaleString("es-CL", {
+      style: "currency",
+      currency: "CLP",
+      minimumFractionDigits: 0,
+    });
+
+  const renderFeeBreakdown = () => {
+    const bd = order?.fee_breakdown;
+    if (!bd) return null;
+    return (
+      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <div className="flex items-center justify-between">
+          <div>
+            <p className="text-xs uppercase font-semibold text-slate-500">Desglose de precios</p>
+            <p className="text-[11px] text-slate-500">
+              Comisi?n 5% + IVA 19% aplicado sobre la comisi?n.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowFees((v) => !v)}
+            className="text-xs font-semibold text-indigo-600 hover:text-indigo-500"
+          >
+            {showFees ? "Ocultar" : "Ver detalle"}
+          </button>
+        </div>
+        {showFees && (
+          <div className="mt-3 space-y-1 text-sm text-slate-700">
+            <div className="flex justify-between">
+              <span>Precio cat?logo</span>
+              <span className="font-semibold">{formatCurrency(bd.base_amount ?? order?.total_clp)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>Comisi?n (5%)</span>
+              <span>{formatCurrency(bd.commission)}</span>
+            </div>
+            <div className="flex justify-between">
+              <span>IVA 19% de la comisi?n</span>
+              <span>{formatCurrency(bd.commission_iva)}</span>
+            </div>
+            <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900">
+              <span>Total con cargos</span>
+              <span>{formatCurrency(order?.total_clp ?? bd.total)}</span>
+            </div>
+          </div>
+        )}
+      </div>
+    );
+  };
   const renderDisputeBlock = () => {
     if (!order?.dispute) return null;
     const { dispute } = order;
@@ -412,6 +494,21 @@ export default function OrderDetail() {
       SELLER_WIN: "seller_win",
       CANCELLED: "cancelled",
     }[dispute.status] || dispute.status;
+    const moderator =
+      dispute.moderator ||
+      (dispute.moderator_id
+        ? {
+            id: dispute.moderator_id,
+            name: dispute.moderator_name || null,
+            joined_at: dispute.moderator_joined_at || null,
+          }
+        : null);
+    const moderatorName =
+      moderator?.name ||
+      dispute.moderator_name ||
+      (moderator?.id ? `#${String(moderator.id).slice(0, 8)}` : "Moderador asignado");
+    const moderatorSince = formatDateTime(moderator?.joined_at || dispute.moderator_joined_at);
+    const showDecisionButtons = canResolveDispute && dispute.status === "OPEN";
     return (
       <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 space-y-2">
         <div className="flex items-center justify-between">
@@ -421,18 +518,47 @@ export default function OrderDetail() {
           </div>
           <span className="text-[11px] font-semibold uppercase">{statusText}</span>
         </div>
+        {moderator ? (
+          <div className="rounded border border-emerald-200 bg-white px-3 py-2 text-xs text-emerald-800">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                Moderador a cargo
+              </span>
+              <span className="font-semibold text-slate-900">{moderatorName}</span>
+              {isAssignedModerator && (
+                <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                  TÃº estÃ¡s a cargo
+                </span>
+              )}
+            </div>
+            {moderatorSince && (
+              <p className="mt-1 text-[11px] text-emerald-700">Se uniÃ³ al chat el {moderatorSince}</p>
+            )}
+          </div>
+        ) : (
+          <div className="rounded border border-dashed border-amber-200 bg-white px-3 py-2 text-xs text-amber-700">
+            AÃºn no se asigna un moderador. El primero que se una al chat quedarÃ¡ como responsable y se mostrarÃ¡ aquÃ­.
+          </div>
+        )}
         {dispute.resolution && (
           <p>
-            <span className="font-semibold">Resolución:</span> {dispute.resolution}
+            <span className="font-semibold">ResoluciÃ³n:</span> {dispute.resolution}
           </p>
         )}
         {isSupportUser && (
-          <Link
-            to={`/admin/disputas?dispute_id=${dispute.id}`}
-            className="text-xs font-semibold text-blue-700 hover:underline"
-          >
-            Abrir en panel de disputas
-          </Link>
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <Link
+              to={`/admin/disputas?dispute_id=${dispute.id}`}
+              className="font-semibold text-blue-700 hover:underline"
+            >
+              Abrir en panel de disputas
+            </Link>
+            {moderator && !isAssignedModerator && (
+              <span className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 font-semibold text-slate-600">
+                A cargo: {moderatorName}
+              </span>
+            )}
+          </div>
         )}
         {canJoinAsModerator && (
           <button
@@ -444,10 +570,12 @@ export default function OrderDetail() {
             {joinBusy ? "Uniendo..." : "Unirme como moderador"}
           </button>
         )}
-        {canResolveDispute && dispute.status === "OPEN" && (
+        {showDecisionButtons && (
           <div className="mt-2 border-t border-amber-100 pt-2 space-y-2">
             <p className="text-xs text-amber-700">
-              Decide el resultado sólo después de revisar el chat y las evidencias.
+              {isAssignedModerator
+                ? "EstÃ¡s a cargo de esta disputa. Decide el resultado solo despuÃ©s de revisar el chat y las evidencias."
+                : "Solo un administrador puede forzar la resoluciÃ³n si el moderador asignado no estÃ¡ disponible."}
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -475,7 +603,7 @@ export default function OrderDetail() {
 
   const renderBuyerActions = () => (
     <div className="flex flex-wrap gap-2">
-      {order.status === "DELIVERED_BY_SELLER" && (
+      {["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"].includes(order.status) && (
         <button
           type="button"
           className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
@@ -484,7 +612,7 @@ export default function OrderDetail() {
           Confirmar recepción
         </button>
       )}
-      {order.status === "DELIVERED_BY_SELLER" && (
+      {["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"].includes(order.status) && !order.dispute && (
         <button
           type="button"
           className="bg-white border px-4 py-2 rounded-lg hover:bg-slate-50 disabled:opacity-60"
@@ -538,7 +666,7 @@ export default function OrderDetail() {
           disabled={joinBusy}
           className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-500 disabled:opacity-60"
         >
-          {joinBusy ? "Uniendo..." : "Unirme como moderador"}
+          {joinBusy ? "Uniendo..." : "Aceptar disputa / moderar"}
         </button>
       )}
       {canResolveDispute && order?.dispute?.status === "OPEN" && (
@@ -557,7 +685,7 @@ export default function OrderDetail() {
             onClick={() => resolveDisputeAction("seller_win")}
             className="bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-500 disabled:opacity-60"
           >
-            {resolveBusy === "seller_win" ? "Resolviendo..." : "Liberar pago al vendedor"}
+            {resolveBusy === "seller_win" ? "Resolviendo..." : "Liberar saldo al vendedor"}
           </button>
         </>
       )}
@@ -571,7 +699,7 @@ export default function OrderDetail() {
         <h3 className="text-lg font-semibold text-slate-900">Calificar la orden</h3>
         {ratingError && <p className="text-sm text-rose-600">{ratingError}</p>}
         <div className="flex items-center gap-2">
-          <label className="text-sm font-medium text-slate-700">Puntuación</label>
+          <label className="text-sm font-medium text-slate-700">PuntuaciÃ³n</label>
           <select
             value={ratingForm.score}
             onChange={(e) => setRatingForm((p) => ({ ...p, score: e.target.value }))}
@@ -596,7 +724,7 @@ export default function OrderDetail() {
           disabled={ratingBusy}
           className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-60"
         >
-          {ratingBusy ? "Enviando..." : "Enviar calificación"}
+          {ratingBusy ? "Enviando..." : "Enviar calificaciÃ³n"}
         </button>
       </form>
     );
@@ -641,10 +769,10 @@ export default function OrderDetail() {
         <div className="rounded-xl border border-slate-200 bg-white p-4 flex gap-4">
           <img src={listingImage} alt={order.listing_title} className="w-36 h-24 object-cover rounded" />
           <div className="space-y-1 text-sm text-slate-700">
-            <p className="text-xs uppercase text-slate-400">{order.listing_category || "Ítem"}</p>
+            <p className="text-xs uppercase text-slate-400">{order.listing_category || "Ãtem"}</p>
             <p className="font-semibold text-slate-900">{order.listing_title}</p>
             {order.delivery_payload?.note && <p className="text-xs text-slate-500">Nota: {order.delivery_payload.note}</p>}
-            <p>Precio catálogo: {order.total_clp?.toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}</p>
+            <p>Precio catÃ¡logo: {order.total_clp?.toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}</p>
           </div>
         </div>
 
@@ -667,7 +795,14 @@ export default function OrderDetail() {
             {messages.map((msg) => (
               <div key={msg.id} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-sm">
                 <div className="flex items-center justify-between text-xs text-slate-400">
-                  <span className="font-semibold text-slate-700">{msg.sender_name || msg.sender_id}</span>
+                  <div className="flex items-center gap-2">
+                    <span className="font-semibold text-slate-700">{msg.sender_name || msg.sender_id}</span>
+                    {msg.is_moderator && (
+                      <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
+                        Moderador
+                      </span>
+                    )}
+                  </div>
                   <span>{new Date(msg.created_at).toLocaleString("es-CL")}</span>
                 </div>
                 {msg.body && <p className="text-slate-700">{msg.body}</p>}
@@ -700,9 +835,10 @@ export default function OrderDetail() {
         <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
           <h3 className="text-sm font-semibold text-slate-900">Pagos y seguridad</h3>
           <p className="text-sm text-slate-600">
-            Pago recibido correctamente. Los fondos están en escrow mientras el vendedor entrega tu pedido.
+            Pago recibido correctamente. Los fondos estÃ¡n en escrow mientras el vendedor entrega tu pedido.
           </p>
           {order?.dispute?.status && <p className="text-sm text-amber-700">Disputa: {order.dispute.status}</p>}
+          {renderFeeBreakdown()}
           {renderRating()}
         </div>
       </div>

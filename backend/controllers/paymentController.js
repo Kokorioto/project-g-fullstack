@@ -4,6 +4,7 @@ import { canTransition } from "../services/orderState.js";
 import { finalizeIdempotency } from "../middleware/idempotency.js";
 import { notify } from "../services/notifications.js";
 import { notifyUsers } from "../services/ws.js";
+import { computeOrderAmounts } from "../utils/pricing.js";
 import {
   createWebpayTransaction,
   commitWebpayTransaction,
@@ -169,10 +170,8 @@ export async function webpayInit(req, res, next) {
       throw e;
     }
 
-    const amountRaw =
-      Number(o.total_clp || 0) ||
-      Number(o.unit_price_clp || 0) * Number(o.quantity || 1);
-    const amount = Math.max(0, Math.round(amountRaw));
+    const totals = computeOrderAmounts(o.unit_price_clp || o.listing_price_clp || 0, o.quantity || 1);
+    const amount = Math.max(0, Math.round(o.total_clp || totals.total));
 
     await pool.query(
       `INSERT INTO payments(order_id, status, provider, amount_clp)
@@ -180,6 +179,9 @@ export async function webpayInit(req, res, next) {
        ON CONFLICT (order_id) DO NOTHING`,
       [order_id, amount]
     );
+    if (!o.total_clp || Number(o.total_clp) !== amount) {
+      await pool.query("UPDATE orders SET total_clp=$2 WHERE id=$1", [order_id, amount]);
+    }
 
     const buyOrder = buildBuyOrder(order_id);
     const sessionId = String(buyerId);

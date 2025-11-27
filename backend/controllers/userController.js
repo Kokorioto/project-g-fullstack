@@ -27,8 +27,9 @@ const formatUserPayload = (user) => ({
 // Registrar nuevo usuario
 export const registerUser = async (req, res) => {
   const { nombre, email, password } = req.body;
+  const normalizedEmail = (email || "").trim().toLowerCase();
 
-  if (!nombre || !email || !password) {
+  if (!nombre || !normalizedEmail || !password) {
     return res.status(400).json({ message: "Faltan campos obligatorios" });
   }
 
@@ -41,7 +42,7 @@ export const registerUser = async (req, res) => {
   }
 
   try {
-    const existing = await pool.query("SELECT 1 FROM users WHERE email = $1", [email]);
+    const existing = await pool.query("SELECT 1 FROM users WHERE email = $1", [normalizedEmail]);
     if (existing.rows.length > 0) {
       return res.status(409).json({ message: "Este correo ya está registrado" });
     }
@@ -69,7 +70,7 @@ export const registerUser = async (req, res) => {
        VALUES ($1, $2, $3, $4)
        RETURNING id, nombre, email, username, role, is_verified, status, is_superadmin, created_at,
                  wallet_balance_clp, premium_plan, premium_since, premium_until`,
-      [nombre, email, hashedPassword, username]
+      [nombre, normalizedEmail, hashedPassword, username]
     );
 
     const user = result.rows[0];
@@ -95,24 +96,25 @@ export const registerUser = async (req, res) => {
 // Iniciar sesión
 export const loginUser = async (req, res) => {
   const { email, password } = req.body;
+  const normalizedEmail = (email || "").trim().toLowerCase();
 
   try {
     const result = await pool.query(
       `SELECT id, nombre, email, username, role, status, is_verified, is_superadmin, password_hash,
               wallet_balance_clp, premium_plan, premium_since, premium_until
        FROM users WHERE email = $1`,
-      [email]
+      [normalizedEmail]
     );
 
     if (result.rows.length === 0) {
-      return res.status(401).json({ message: "Credenciales inválidas" });
+      return res.status(401).json({ message: "El usuario no existe" });
     }
 
     const user = result.rows[0];
     const isMatch = await bcrypt.compare(password, user.password_hash);
 
     if (!isMatch) {
-      return res.status(401).json({ message: "Credenciales inválidas" });
+      return res.status(401).json({ message: "Contraseña incorrecta" });
     }
 
     const token = jwt.sign(

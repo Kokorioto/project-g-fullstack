@@ -59,7 +59,7 @@ export default function BuyOrders() {
 
   return (
     <div className="max-w-5xl mx-auto py-10 px-4 space-y-8">
-      <h1 className="text-2xl font-semibold">Ordenes de compra</h1>
+      <h1 className="text-2xl font-semibold">?rdenes de compra</h1>
 
       <form onSubmit={onSubmit} className="border border-slate-200 rounded p-4 grid gap-3 sm:grid-cols-2 bg-white">
         <div className="sm:col-span-2 font-medium text-slate-700">Publicar nueva orden</div>
@@ -101,7 +101,7 @@ export default function BuyOrders() {
 
       <div className="border border-slate-200 rounded p-4 bg-white space-y-3">
         <div className="flex items-center justify-between">
-        <div className="font-medium text-slate-700">Ordenes activas</div>
+        <div className="font-medium text-slate-700">?rdenes activas</div>
           <input
             type="text"
             placeholder="Filtrar por juego"

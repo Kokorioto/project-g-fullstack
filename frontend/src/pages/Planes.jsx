@@ -18,7 +18,7 @@ const plans = [
     price: 0,
     description: "Publica y vende sin costo fijo. Ideal para comenzar en Project G.",
     features: [
-      "3 publicaciones activas",
+      "3 publicaci?nes activas",
       "Chat protegido con compradores",
       "Protección básica de pagos",
       "Acceso a subastas públicas",
@@ -31,7 +31,7 @@ const plans = [
     highlight: true,
     description: "Optimizado para vendedores frecuentes que necesitan prioridad y reportes.",
     features: [
-      "Publicaciones ilimitadas",
+      "Publicaci?nes ilimitadas",
       "Soporte prioritario 24/7",
       "Comisión reducida en ventas",
       "Estadísticas de rendimiento",

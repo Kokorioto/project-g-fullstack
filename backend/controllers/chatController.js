@@ -2,6 +2,7 @@ import { pool } from '../config/db.js';
 import { notify } from '../services/notifications.js';
 import { notifyUsers } from '../services/ws.js';
 import { toPublicUrl } from '../utils/uploads.js';
+import { insertSystemMessage } from '../services/orderMessages.js';
 
 const isAdminUser = (user) =>
   user?.isSuperadmin || user?.role === 'admin' || user?.role === 'moderator';
@@ -15,17 +16,23 @@ export async function resolveChatAccess(orderId, user) {
   const isBuyer = String(order.buyer_id) === String(user.id);
   const isSeller = String(order.seller_id) === String(user.id);
   const hasBypass = Boolean(user?.isSuperadmin);
+  const isSupport = isAdminUser(user);
   let isModerator = false;
-  if (!isBuyer && !isSeller && isAdminUser(user)) {
+
+  if (!isBuyer && !isSeller) {
     const { rows: disputeRows } = await pool.query(
-      "SELECT moderator_id FROM disputes WHERE order_id=$1 AND status='OPEN'",
+      "SELECT id, moderator_id, status FROM disputes WHERE order_id=$1 AND status IN ('OPEN','open','Open')",
       [orderId]
     );
-    const moderatorId = disputeRows[0]?.moderator_id;
+    const disputeRow = disputeRows[0] || null;
+    const moderatorId = disputeRow?.moderator_id || null;
     if (moderatorId && String(moderatorId) === String(user.id)) {
       isModerator = true;
     }
   }
+
+  // Permitir acceso a comprador, vendedor, moderador asignado o superadmin.
+  // Soporte no asignado debe aceptar la disputa primero desde el panel.
   const allow = isBuyer || isSeller || isModerator || hasBypass;
   return { order, isBuyer, isSeller, isModerator, allow };
 }

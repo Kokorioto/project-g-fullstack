@@ -26,6 +26,7 @@ import AdminPayouts from './pages/AdminPayouts.jsx';
 import Subasta from './pages/Subasta.jsx';
 import Planes from './pages/Planes.jsx';
 import RecargarSaldo from './pages/RecargarSaldo.jsx';
+import MainLayout from './components/layout/MainLayout';
 
 export default function App() {
   const { user } = useAuth();
@@ -34,34 +35,36 @@ export default function App() {
   return (
     <>
       <Navbar />
-      <Routes>
-        <Route path="/" element={<Catalogo />} />
-        <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
-        <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
-        <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/login" />} />
-        <Route path="/publicar" element={user ? <PublicarProducto /> : <Navigate to="/login" />} />
-        <Route path="/productos/:id" element={<ProductDetail />} />
-        <Route path="/orden/:id" element={user ? <OrderDetail /> : <Navigate to="/login" />} />
-        <Route path="/checkout" element={<Checkout />} />
-        <Route path="/carrito" element={<Carrito />} />
-        <Route path="/perfil" element={user ? <Perfil /> : <Navigate to="/login" />} />
-        <Route path="/pago" element={<PaymentResult />} />
-        <Route path="/payment-result" element={<PaymentResult />} />
-        <Route path="/notificaciones" element={user ? <Notifications /> : <Navigate to="/login" />} />
-        <Route path="/compras" element={user ? <OrdersMine /> : <Navigate to="/login" />} />
-        <Route path="/ventas" element={user ? <OrdersSales /> : <Navigate to="/login" />} />
-        <Route path="/buy-orders" element={user ? <BuyOrders /> : <Navigate to="/login" />} />
-        <Route path="/admin" element={isAdmin ? <AdminPanel /> : <Navigate to="/" />} />
-        <Route path="/admin/disputas" element={canModerate ? <DisputesPanel /> : <Navigate to="/" />} />
-        <Route path="/admin/retiros" element={isAdmin ? <AdminPayouts /> : <Navigate to="/" />} />
-        <Route path="/soporte" element={<Soporte />} />
-        <Route path="/perfil-publico/:id" element={<PublicProfile />} />
-        <Route path="/finanzas" element={user ? <Wallet /> : <Navigate to="/login" />} />
-        <Route path="/subasta" element={<Subasta />} />
-        <Route path="/planes" element={<Planes />} />
-        <Route path="/recargar" element={user ? <RecargarSaldo /> : <Navigate to="/login" />} />
-        <Route path="*" element={<Navigate to="/" />} />
-      </Routes>
+      <MainLayout>
+        <Routes>
+          <Route path="/" element={<Catalogo />} />
+          <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
+          <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
+          <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/login" />} />
+          <Route path="/publicar" element={user ? <PublicarProducto /> : <Navigate to="/login" />} />
+          <Route path="/productos/:id" element={<ProductDetail />} />
+          <Route path="/orden/:id" element={user ? <OrderDetail /> : <Navigate to="/login" />} />
+          <Route path="/checkout" element={<Checkout />} />
+          <Route path="/carrito" element={<Carrito />} />
+          <Route path="/perfil" element={user ? <Perfil /> : <Navigate to="/login" />} />
+          <Route path="/pago" element={<PaymentResult />} />
+          <Route path="/payment-result" element={<PaymentResult />} />
+          <Route path="/notificaciones" element={user ? <Notifications /> : <Navigate to="/login" />} />
+          <Route path="/compras" element={user ? <OrdersMine /> : <Navigate to="/login" />} />
+          <Route path="/ventas" element={user ? <OrdersSales /> : <Navigate to="/login" />} />
+          <Route path="/buy-orders" element={user ? <BuyOrders /> : <Navigate to="/login" />} />
+          <Route path="/admin" element={isAdmin ? <AdminPanel /> : <Navigate to="/" />} />
+          <Route path="/admin/disputas" element={canModerate ? <DisputesPanel /> : <Navigate to="/" />} />
+          <Route path="/admin/retiros" element={isAdmin ? <AdminPayouts /> : <Navigate to="/" />} />
+          <Route path="/soporte" element={<Soporte />} />
+          <Route path="/perfil-publico/:id" element={<PublicProfile />} />
+          <Route path="/finanzas" element={user ? <Wallet /> : <Navigate to="/login" />} />
+          <Route path="/subasta" element={<Subasta />} />
+          <Route path="/planes" element={<Planes />} />
+          <Route path="/recargar" element={user ? <RecargarSaldo /> : <Navigate to="/login" />} />
+          <Route path="*" element={<Navigate to="/" />} />
+        </Routes>
+      </MainLayout>
     </>
   );
 }
