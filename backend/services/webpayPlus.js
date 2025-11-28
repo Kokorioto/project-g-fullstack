@@ -1,13 +1,13 @@
 import pkg from "transbank-sdk";
 const { WebpayPlus, Options, Environment, IntegrationApiKeys, IntegrationCommerceCodes } = pkg;
 
-// Permite usar las credenciales de integraci��n incluso si .env
+// Permite usar las credenciales de integración incluso si .env
 // tiene un placeholder (por ejemplo "Integracion - ...") que provoca 401.
 function resolveApiKey(raw) {
   const val = (raw || "").trim();
   if (!val) return IntegrationApiKeys.WEBPAY;
   const normalized = val.toLowerCase();
-  // Si es un texto gen��rico, deja que el SDK use la credencial oficial de sandbox.
+  // Si es un texto genérico, deja que el SDK use la credencial oficial de sandbox.
   if (normalized.startsWith("integracion")) return IntegrationApiKeys.WEBPAY;
   if (normalized.includes("placeholder")) return IntegrationApiKeys.WEBPAY;
   return val;

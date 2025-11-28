@@ -2,7 +2,7 @@ import { pool } from "../config/db.js";
 
 /**
  * Inserta un mensaje de sistema en el chat de la orden.
- * @param {object} executor - Cliente opcional (transacci��n). Si no se entrega se usa pool.
+ * @param {object} executor - Cliente opcional (transacción). Si no se entrega se usa pool.
  * @param {string} orderId - UUID de la orden
  * @param {string|null} senderId - Usuario que dispara el mensaje (puede ser null para sistema)
  * @param {string} body - Texto del mensaje

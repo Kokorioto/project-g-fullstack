@@ -234,7 +234,7 @@ export async function resolveDispute(req, res, next) {
       [d.order_id, targetOrderStatus]
     );
 
-    // Ajustar wallet de acuerdo a la resoluciÃ³n
+    // Ajustar wallet de acuerdo a la resolución
     if (amount > 0) {
       if (decision === "buyer_win") {
         await client.query(

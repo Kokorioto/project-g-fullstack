@@ -58,9 +58,9 @@ export async function createOrder(req, res, next) {
     const price = Number(price_clp);
     const totals = computeOrderAmounts(price, requestedQty);
     const { rows } = await client.query(
-      `INSERT INTO orders(listing_id, buyer_id, seller_id, unit_price_clp, quantity, total_clp, status)
-       VALUES ($1,$2,$3,$4,$5,$6,'CREATED') RETURNING *`,
-      [id, buyerId, seller_id, price, requestedQty, totals.total]
+      `INSERT INTO orders(listing_id, buyer_id, seller_id, unit_price_clp, quantity, status)
+       VALUES ($1,$2,$3,$4,$5,'CREATED') RETURNING *`,
+      [id, buyerId, seller_id, price, requestedQty]
     );
     if (stock != null && Number(stock) >= 0) {
       await client.query("UPDATE listings SET stock = stock - $2 WHERE id=$1", [id, requestedQty]);
@@ -289,14 +289,14 @@ export async function releaseOrderFunds(req, res, next) {
       await client.query(
         `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
          VALUES ($1,$2,$3,$4,$5)`,
-        [o.seller_id, "RELEASE_PAYOUT", amount, id, "LiberaciÃ³n de pago por moderador"]
+        [o.seller_id, "RELEASE_PAYOUT", amount, id, "Liberación de pago por moderador"]
       );
     }
     const systemMessage = await insertSystemMessage(
       client,
       id,
       adminId,
-      "Un moderador liberÃ³ el pago al vendedor."
+      "Un moderador liberó el pago al vendedor."
     );
     await client.query("COMMIT");
     await logAudit(adminId, "ORDER_RELEASE", "order", id, null);

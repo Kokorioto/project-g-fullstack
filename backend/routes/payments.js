@@ -31,6 +31,6 @@ export default router;
 
 # Pruebas:
 # http POST :3001/api/payments/webpay/create Authorization:"Bearer <jwt_buyer>" order_id:=1 Idempotency-Key:abc-123
-# Webpay llamar� a /api/payments/webpay/commit (sin autenticaci�n) con token_ws
+# Webpay llamar a /api/payments/webpay/commit (sin autenticación) con token_ws
 */
 

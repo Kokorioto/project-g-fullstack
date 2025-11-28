@@ -73,7 +73,7 @@ export const adminListUsers = async (req, res) => {
 export const adminCreateUser = async (req, res) => {
   const { nombre, email, password, role = "user", status = "active", isVerified = false, isSuperadmin = false } = req.body;
   const normalizedEmail = (email || "").trim().toLowerCase();
-  if (!email || !password) return res.status(400).json({ message: "Correo y contraseÃ±a son obligatorios" });
+  if (!email || !password) return res.status(400).json({ message: "Correo y contraseña son obligatorios" });
   try {
     const hash = await bcrypt.hash(password, 10);
     // Auto username from nombre/email
@@ -196,12 +196,12 @@ export const adminApproveVerification = async (req, res) => {
       client.release();
     }
   } catch (e) {
-    console.error("Error aprobando verificaciÃ³n", e);
+    console.error("Error aprobando verificación", e);
     return res.status(500).json({ message: "No se pudo aprobar" });
   }
 };
 
-// --- Disputas: resoluciÃ³n mÃ­nima ---
+// --- Disputas: resolución mínima ---
 export async function resolveDispute(req, res, next) {
   const adminId = req.user.id;
   const { id } = req.params;
@@ -216,7 +216,7 @@ export async function resolveDispute(req, res, next) {
     if (o.status !== 'DISPUTED') { const e = new Error('La orden no está en disputa'); e.status=409; throw e; }
 
     let nextStatus = (result === 'RESOLVED_BUYER') ? 'REFUNDED' : 'RELEASED';
-    // TransiciÃ³n segura: DISPUTED -> {REFUNDED|RELEASED}
+    // Transición segura: DISPUTED -> {REFUNDED|RELEASED}
     const isAllowed = ['REFUNDED','RELEASED'].includes(nextStatus);
     if (!isAllowed) { const e = new Error('Transición no permitida'); e.status=409; throw e; }
 
@@ -253,7 +253,7 @@ export const adminRejectVerification = async (req, res) => {
     await logAudit(req.user?.id, "reject_verification", "verification_requests", id, null);
     return res.json({ ok: true });
   } catch (e) {
-    console.error("Error rechazando verificaciÃ³n", e);
+    console.error("Error rechazando verificación", e);
     return res.status(500).json({ message: "No se pudo rechazar" });
   }
 };

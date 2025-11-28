@@ -1,7 +1,10 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { listMyOrders, webpayInit, confirmOrder, disputeOrder } from "../services/api";
+﻿import React, { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { listMyOrders, webpayInit, confirmOrder, disputeOrder } from "../services/api";
 import { navigateToWebpay } from "../utils/payments";
+import Card, { CardBody } from "../components/ui/Card";
+import Button from "../components/ui/Button";
+import Badge from "../components/ui/Badge";
 
 const API_ORIGIN = (() => {
   try {
@@ -15,6 +18,50 @@ const resolveImage = (raw) => {
   if (!raw) return "https://source.unsplash.com/featured/160x160?gaming";
   if (raw.startsWith("/uploads")) return `${API_ORIGIN}${raw}`;
   return raw;
+};
+
+const statusLabel = (s) => {
+  switch (s) {
+    case "CREATED":
+      return "Creada";
+    case "PAYMENT_PENDING":
+      return "Pago pendiente";
+    case "PAID_HELD":
+      return "Pago retenido";
+    case "DELIVERY_IN_PROGRESS":
+      return "Entrega en curso";
+    case "DELIVERED_BY_SELLER":
+      return "Entregado por vendedor";
+    case "CONFIRMED_BY_BUYER":
+      return "Confirmado por comprador";
+    case "RELEASED":
+      return "Pago liberado";
+    case "DISPUTED":
+      return "En disputa";
+    case "REFUNDED":
+      return "Reembolsado";
+    case "CANCELLED":
+      return "Cancelada";
+    default:
+      return s;
+  }
+};
+
+const statusTone = (s) => {
+  switch (s) {
+    case "PAYMENT_PENDING":
+    case "PAID_HELD":
+      return "warning";
+    case "DISPUTED":
+    case "REFUNDED":
+    case "CANCELLED":
+      return "danger";
+    case "CONFIRMED_BY_BUYER":
+    case "RELEASED":
+      return "success";
+    default:
+      return "neutral";
+  }
 };
 
 export default function OrdersMine() {
@@ -54,6 +101,7 @@ export default function OrdersMine() {
     await confirmOrder(id);
     await load();
   };
+
   const dispute = async (id) => {
     const reason = window.prompt("Motivo de disputa:", "sin_detalle") || "sin_detalle";
     await disputeOrder(id, { reason });
@@ -61,63 +109,59 @@ export default function OrdersMine() {
   };
 
   return (
-    <div className="max-w-4xl mx-auto py-8 px-4">
-      <h1 className="text-2xl font-semibold mb-4">Mis compras</h1>
-      {loading && <p className="text-slate-500">Cargando…</p>}
-      {!loading && items.length === 0 && <p className="text-slate-500">Sin órdenes</p>}
+    <div className="mx-auto max-w-5xl space-y-4 px-4 py-8">
+      <div className="flex items-center justify-between">
+        <h1 className="text-2xl font-semibold text-slate-900">Mis compras</h1>
+        {loading && <span className="text-sm text-slate-500">Cargando…</span>}
+      </div>
+
+      {!loading && items.length === 0 && (
+        <Card>
+          <CardBody className="text-sm text-slate-500">No tienes órdenes todavía.</CardBody>
+        </Card>
+      )}
+
       <div className="space-y-3">
         {items.map((o) => {
           const amount = o.total_clp ?? o.unit_price_clp ?? 0;
           const title = o.listing_title || "Publicación";
           const image = resolveImage(o.listing_image_url);
           return (
-            <div key={o.id} className="bg-white border rounded p-3 flex items-center justify-between gap-4">
-              <div className="flex items-center gap-3">
-                <img src={image} alt={title} className="w-14 h-14 rounded object-cover border" />
-                <div>
-                  <div className="text-sm font-medium">
-                    Orden #{o.id} · {fmt(amount)} · {o.status}
+            <Card key={o.id}>
+              <CardBody className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="flex items-center gap-3">
+                  <img src={image} alt={title} className="h-16 w-16 rounded border object-cover" />
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
+                      <span>Orden #{o.id}</span>
+                      <Badge variant={statusTone(o.status)}>{statusLabel(o.status)}</Badge>
+                    </div>
+                    <p className="text-xs text-slate-500 line-clamp-2">{title}</p>
+                    <p className="text-sm font-semibold text-slate-800">{fmt(amount)}</p>
                   </div>
-                  <div className="text-xs text-slate-500 line-clamp-2">{title}</div>
                 </div>
-              </div>
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  className="px-3 py-1 rounded border text-xs"
-                  onClick={() => navigate(`/orden/${o.id}`)}
-                >
-                  Ver chat
-                </button>
-                {o.status === "CREATED" && (
-                  <button
-                    type="button"
-                    className="px-3 py-1 rounded bg-indigo-600 text-white text-xs"
-                    onClick={() => startPayment(o.id)}
-                  >
-                    Pagar
-                  </button>
-                )}
-                {o.status === "DELIVERED_BY_SELLER" && (
-                  <button
-                    type="button"
-                    className="px-3 py-1 rounded bg-emerald-600 text-white text-xs"
-                    onClick={() => confirm(o.id)}
-                  >
-                    Confirmar
-                  </button>
-                )}
-                {["PAID_HELD", "DELIVERED_BY_SELLER"].includes(o.status) && (
-                  <button
-                    type="button"
-                    className="px-3 py-1 rounded bg-amber-600 text-white text-xs"
-                    onClick={() => dispute(o.id)}
-                  >
-                    Disputar
-                  </button>
-                )}
-              </div>
-            </div>
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="secondary" onClick={() => navigate(`/orden/${o.id}`)}>
+                    Ver detalle
+                  </Button>
+                  {o.status === "CREATED" && (
+                    <Button size="sm" onClick={() => startPayment(o.id)}>
+                      Pagar
+                    </Button>
+                  )}
+                  {o.status === "DELIVERED_BY_SELLER" && (
+                    <Button size="sm" variant="success" onClick={() => confirm(o.id)}>
+                      Confirmar
+                    </Button>
+                  )}
+                  {["PAID_HELD", "DELIVERED_BY_SELLER"].includes(o.status) && (
+                    <Button size="sm" variant="danger" onClick={() => dispute(o.id)}>
+                      Disputar
+                    </Button>
+                  )}
+                </div>
+              </CardBody>
+            </Card>
           );
         })}
       </div>

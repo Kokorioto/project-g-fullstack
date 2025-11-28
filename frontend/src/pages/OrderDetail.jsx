@@ -1,3 +1,4 @@
+
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -19,7 +20,9 @@ import { navigateToWebpay } from "../utils/payments";
 import { useAuth } from "../context/AuthContext";
 import { useToast } from "../context/ToastContext";
 import apiClient from "../services/api";
-
+import Card, { CardBody, CardHeader, CardTitle } from "../components/ui/Card";
+import Button from "../components/ui/Button";
+import Badge from "../components/ui/Badge";
 const API_ORIGIN = (() => {
   try {
     return new URL(apiClient.defaults.baseURL || (import.meta.env.VITE_API_URL ?? "http://localhost:3001/api")).origin;
@@ -34,6 +37,25 @@ const toneClasses = {
   warning: "bg-amber-600 hover:bg-amber-500 focus-visible:ring-amber-500",
 };
 
+const DISPUTE_STATUSES = {
+  OPEN: "OPEN",
+  BUYER_WIN: "BUYER_WIN",
+  SELLER_WIN: "SELLER_WIN",
+  CANCELLED: "CANCELLED",
+};
+
+const statusBadgeVariant = {
+  CREATED: "neutral",
+  PAYMENT_PENDING: "warning",
+  PAID_HELD: "warning",
+  DELIVERY_IN_PROGRESS: "neutral",
+  DELIVERED_BY_SELLER: "neutral",
+  CONFIRMED_BY_BUYER: "success",
+  RELEASED: "success",
+  DISPUTED: "danger",
+  REFUNDED: "danger",
+  CANCELLED: "danger",
+};
 const ActionModal = ({
   open,
   title,
@@ -70,9 +92,7 @@ const ActionModal = ({
         </div>
         {children && <div className="text-sm text-slate-600">{children}</div>}
         {error && (
-          <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-600">
-            {error}
-          </div>
+          <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</div>
         )}
         <div className="flex justify-end gap-3 pt-2">
           <button
@@ -96,14 +116,6 @@ const ActionModal = ({
     </div>
   );
 };
-
-const DISPUTE_STATUSES = {
-  OPEN: "open",
-  BUYER_WIN: "buyer_win",
-  SELLER_WIN: "seller_win",
-  CANCELLED: "cancelled",
-};
-
 export default function OrderDetail() {
   const { id } = useParams();
   const [order, setOrder] = useState(null);
@@ -128,6 +140,7 @@ export default function OrderDetail() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const { addToast } = useToast();
+
   const disputeModerator =
     order?.dispute?.moderator ||
     (order?.dispute?.moderator_id
@@ -142,7 +155,7 @@ export default function OrderDetail() {
   const hasAssignedModerator = Boolean(disputeModeratorId);
   const isAssignedModerator =
     Boolean(disputeModeratorId && user?.id && String(disputeModeratorId) === String(user.id));
-  const parseError = (err, fallback = "No pudimos completar la acciÃ³n. IntÃ©ntalo otra vez.") =>
+  const parseError = (err, fallback = "No pudimos completar la acción. Inténtalo otra vez.") =>
     err?.response?.data?.message || err?.message || fallback;
 
   const isSupportUser = useMemo(() => {
@@ -154,13 +167,15 @@ export default function OrderDetail() {
       order?.viewer_role === "moderator"
     );
   }, [user, order?.viewer_role]);
+
   const canJoinAsModerator = useMemo(() => {
     if (!isSupportUser) return false;
     if (!disputeStatus) return false;
-    return disputeStatus === "OPEN" && !hasAssignedModerator;
+    return disputeStatus === DISPUTE_STATUSES.OPEN && !hasAssignedModerator;
   }, [isSupportUser, disputeStatus, hasAssignedModerator]);
+
   const canResolveDispute = useMemo(() => {
-    if (disputeStatus !== "OPEN") return false;
+    if (disputeStatus !== DISPUTE_STATUSES.OPEN) return false;
     if (!isSupportUser) return false;
     if (user?.id && disputeModeratorId && String(disputeModeratorId) === String(user.id)) return true;
     return Boolean(user?.isSuperadmin || user?.role === "admin");
@@ -193,7 +208,6 @@ export default function OrderDetail() {
         return s;
     }
   }, [order?.status]);
-
   const loadMessages = async () => {
     if (!order) return;
     setMsgLoading(true);
@@ -262,7 +276,7 @@ export default function OrderDetail() {
     setConfirmModal({
       open: true,
       title: "Iniciar entrega",
-      description: "Notificaremos al comprador y quedarÃ¡ registro en el chat.",
+      description: "Notificaremos al comprador y quedará registro en el chat.",
       action: async () => {
         await startDelivery(order.id);
         await load();
@@ -275,7 +289,7 @@ export default function OrderDetail() {
     setConfirmModal({
       open: true,
       title: "Marcar entrega",
-      description: "EnvÃ­a un mensaje de entrega y archivos si es necesario.",
+      description: "Envía un mensaje de entrega y archivos si es necesario.",
       content: (
         <div className="space-y-2">
           <input
@@ -314,8 +328,8 @@ export default function OrderDetail() {
     if (!order) return;
     setConfirmModal({
       open: true,
-      title: "Confirmar recepciÃ³n",
-      description: "Esto liberarÃ¡ el pago al vendedor tras la validaciÃ³n.",
+      title: "Confirmar recepción",
+      description: "Esto liberará el pago al vendedor tras la validación.",
       action: async () => {
         await confirmOrder(order.id);
         await load();
@@ -368,10 +382,10 @@ export default function OrderDetail() {
     if (!order?.dispute?.id) return;
     const confirmText =
       decision === "buyer_win"
-        ? "ResolverÃ¡s a favor del comprador y se reembolsarÃ¡ el pago. Â¿Confirmas?"
-        : "ResolverÃ¡s a favor del vendedor y se liberarÃ¡ el pago. Â¿Confirmas?";
+        ? "Resolverás a favor del comprador y se reembolsar el pago. ¿Confirmas?"
+        : "Resolverás a favor del vendedor y se liberará el pago. Confirmas?";
     if (!window.confirm(confirmText)) return;
-    const note = window.prompt("Describe brevemente tu decisiÃ³n (opcional):", "") || "";
+    const note = window.prompt("Describe brevemente tu decisión (opcional):", "") || "";
     setResolveBusy(decision);
     try {
       await resolveDispute(order.dispute.id, {
@@ -412,7 +426,7 @@ export default function OrderDetail() {
       });
       await load();
     } catch (err) {
-      setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificaciÃ³n");
+      setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificación");
     } finally {
       setRatingBusy(false);
     }
@@ -441,39 +455,38 @@ export default function OrderDetail() {
       currency: "CLP",
       minimumFractionDigits: 0,
     });
-
   const renderFeeBreakdown = () => {
     const bd = order?.fee_breakdown;
     if (!bd) return null;
     return (
-      <div className="rounded-lg border border-slate-200 bg-slate-50 p-3">
+      <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
         <div className="flex items-center justify-between">
           <div>
-            <p className="text-xs uppercase font-semibold text-slate-500">Desglose de precios</p>
-            <p className="text-[11px] text-slate-500">
-              Comisi?n 5% + IVA 19% aplicado sobre la comisi?n.
-            </p>
+            <p className="text-xs font-semibold uppercase text-slate-500">Desglose de precios</p>
+            <p className="text-[11px] text-slate-500">Comision 5% + IVA 19% aplicado sobre la comision.</p>
           </div>
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="sm"
+            className="text-xs"
             onClick={() => setShowFees((v) => !v)}
-            className="text-xs font-semibold text-indigo-600 hover:text-indigo-500"
           >
             {showFees ? "Ocultar" : "Ver detalle"}
-          </button>
+          </Button>
         </div>
         {showFees && (
           <div className="mt-3 space-y-1 text-sm text-slate-700">
             <div className="flex justify-between">
-              <span>Precio cat?logo</span>
+              <span>Precio catálogo</span>
               <span className="font-semibold">{formatCurrency(bd.base_amount ?? order?.total_clp)}</span>
             </div>
             <div className="flex justify-between">
-              <span>Comisi?n (5%)</span>
+              <span>Comisión (5%)</span>
               <span>{formatCurrency(bd.commission)}</span>
             </div>
             <div className="flex justify-between">
-              <span>IVA 19% de la comisi?n</span>
+              <span>IVA 19% de la comisión</span>
               <span>{formatCurrency(bd.commission_iva)}</span>
             </div>
             <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900">
@@ -485,15 +498,17 @@ export default function OrderDetail() {
       </div>
     );
   };
+
   const renderDisputeBlock = () => {
     if (!order?.dispute) return null;
     const { dispute } = order;
-    const statusText = {
-      OPEN: "open",
-      BUYER_WIN: "buyer_win",
-      SELLER_WIN: "seller_win",
-      CANCELLED: "cancelled",
-    }[dispute.status] || dispute.status;
+    const statusText =
+      {
+        OPEN: "OPEN",
+        BUYER_WIN: "BUYER_WIN",
+        SELLER_WIN: "SELLER_WIN",
+        CANCELLED: "CANCELLED",
+      }[dispute.status] || dispute.status;
     const moderator =
       dispute.moderator ||
       (dispute.moderator_id
@@ -508,118 +523,109 @@ export default function OrderDetail() {
       dispute.moderator_name ||
       (moderator?.id ? `#${String(moderator.id).slice(0, 8)}` : "Moderador asignado");
     const moderatorSince = formatDateTime(moderator?.joined_at || dispute.moderator_joined_at);
-    const showDecisionButtons = canResolveDispute && dispute.status === "OPEN";
+    const showDecisionButtons = canResolveDispute && dispute.status === DISPUTE_STATUSES.OPEN;
     return (
-      <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800 space-y-2">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="font-semibold">Disputa activa</p>
-            <p className="text-xs text-amber-700">Motivo: {dispute.reason || "sin_detalle"}</p>
+      <Card className="border-amber-200 bg-amber-50">
+        <CardBody className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <p className="text-sm font-semibold text-amber-900">Disputa activa</p>
+              <p className="text-xs text-amber-700">Motivo: {dispute.reason || "sin_detalle"}</p>
+            </div>
+            <Badge variant="warning" className="uppercase">{statusText}</Badge>
           </div>
-          <span className="text-[11px] font-semibold uppercase">{statusText}</span>
-        </div>
-        {moderator ? (
-          <div className="rounded border border-emerald-200 bg-white px-3 py-2 text-xs text-emerald-800">
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
-                Moderador a cargo
-              </span>
-              <span className="font-semibold text-slate-900">{moderatorName}</span>
-              {isAssignedModerator && (
-                <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                  TÃº estÃ¡s a cargo
+          {moderator ? (
+            <div className="rounded border border-emerald-200 bg-white px-3 py-2 text-xs text-emerald-800">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-emerald-700">
+                  Moderador a cargo
+                </span>
+                <span className="font-semibold text-slate-900">{moderatorName}</span>
+                {isAssignedModerator && (
+                  <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
+                    Tú estás a cargo
+                  </span>
+                )}
+              </div>
+              {moderatorSince && (
+                <p className="mt-1 text-[11px] text-emerald-700">Se unió al chat el {moderatorSince}</p>
+              )}
+            </div>
+          ) : (
+            <div className="rounded border border-dashed border-amber-200 bg-white px-3 py-2 text-xs text-amber-700">
+              Aún no se asigna un moderador. El primero que se una al chat quedará como responsable y se mostrará aquí.
+            </div>
+          )}
+          {dispute.resolution && (
+            <p className="text-sm text-amber-800">
+              <span className="font-semibold">Resolución:</span> {dispute.resolution}
+            </p>
+          )}
+          {isSupportUser && (
+            <div className="flex flex-wrap items-center gap-3 text-xs">
+              <Link
+                to={`/admin/disputas?dispute_id=${dispute.id}`}
+                className="font-semibold text-blue-700 hover:underline"
+              >
+                Abrir en panel de disputas
+              </Link>
+              {moderator && !isAssignedModerator && (
+                <span className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 font-semibold text-slate-600">
+                  A cargo: {moderatorName}
                 </span>
               )}
             </div>
-            {moderatorSince && (
-              <p className="mt-1 text-[11px] text-emerald-700">Se uniÃ³ al chat el {moderatorSince}</p>
-            )}
-          </div>
-        ) : (
-          <div className="rounded border border-dashed border-amber-200 bg-white px-3 py-2 text-xs text-amber-700">
-            AÃºn no se asigna un moderador. El primero que se una al chat quedarÃ¡ como responsable y se mostrarÃ¡ aquÃ­.
-          </div>
-        )}
-        {dispute.resolution && (
-          <p>
-            <span className="font-semibold">ResoluciÃ³n:</span> {dispute.resolution}
-          </p>
-        )}
-        {isSupportUser && (
-          <div className="flex flex-wrap items-center gap-3 text-xs">
-            <Link
-              to={`/admin/disputas?dispute_id=${dispute.id}`}
-              className="font-semibold text-blue-700 hover:underline"
-            >
-              Abrir en panel de disputas
-            </Link>
-            {moderator && !isAssignedModerator && (
-              <span className="inline-flex items-center rounded-full bg-slate-200 px-2 py-0.5 font-semibold text-slate-600">
-                A cargo: {moderatorName}
-              </span>
-            )}
-          </div>
-        )}
-        {canJoinAsModerator && (
-          <button
-            type="button"
-            onClick={joinAsModerator}
-            disabled={joinBusy}
-            className="px-3 py-1 rounded bg-blue-600 text-white text-xs"
-          >
-            {joinBusy ? "Uniendo..." : "Unirme como moderador"}
-          </button>
-        )}
-        {showDecisionButtons && (
-          <div className="mt-2 border-t border-amber-100 pt-2 space-y-2">
-            <p className="text-xs text-amber-700">
-              {isAssignedModerator
-                ? "EstÃ¡s a cargo de esta disputa. Decide el resultado solo despuÃ©s de revisar el chat y las evidencias."
-                : "Solo un administrador puede forzar la resoluciÃ³n si el moderador asignado no estÃ¡ disponible."}
-            </p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                disabled={resolveBusy === "buyer_win"}
-                onClick={() => resolveDisputeAction("buyer_win")}
-                className="inline-flex items-center rounded bg-rose-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60"
-              >
-                {resolveBusy === "buyer_win" ? "Resolviendo..." : "Reembolso al comprador"}
-              </button>
-              <button
-                type="button"
-                disabled={resolveBusy === "seller_win"}
-                onClick={() => resolveDisputeAction("seller_win")}
-                className="inline-flex items-center rounded bg-emerald-600 px-3 py-1 text-xs font-semibold text-white disabled:opacity-60"
-              >
-                {resolveBusy === "seller_win" ? "Resolviendo..." : "Liberar saldo al vendedor"}
-              </button>
+          )}
+          {canJoinAsModerator && (
+            <Button variant="primary" size="sm" onClick={joinAsModerator} disabled={joinBusy}>
+              {joinBusy ? "Uniendo..." : "Unirme como moderador"}
+            </Button>
+          )}
+          {showDecisionButtons && (
+            <div className="mt-2 border-t border-amber-100 pt-2 space-y-2">
+              <p className="text-xs text-amber-700">
+                {isAssignedModerator
+                  ? "Estás a cargo de esta disputa. Decide el resultado solo después de revisar el chat y las evidencias."
+                  : "Solo un administrador puede forzar la resolución si el moderador asignado no está disponible."}
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="danger"
+                  size="sm"
+                  disabled={resolveBusy === "buyer_win"}
+                  onClick={() => resolveDisputeAction("buyer_win")}
+                >
+                  {resolveBusy === "buyer_win" ? "Resolviendo..." : "Reembolso al comprador"}
+                </Button>
+                <Button
+                  type="button"
+                  variant="success"
+                  size="sm"
+                  disabled={resolveBusy === "seller_win"}
+                  onClick={() => resolveDisputeAction("seller_win")}
+                  className="bg-emerald-600 hover:bg-emerald-500"
+                >
+                  {resolveBusy === "seller_win" ? "Resolviendo..." : "Liberar saldo al vendedor"}
+                </Button>
+              </div>
             </div>
-          </div>
-        )}
-      </div>
+          )}
+        </CardBody>
+      </Card>
     );
   };
-
   const renderBuyerActions = () => (
     <div className="flex flex-wrap gap-2">
       {["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"].includes(order.status) && (
-        <button
-          type="button"
-          className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
-          onClick={handleConfirmReception}
-        >
+        <Button type="button" variant="primary" onClick={handleConfirmReception}>
           Confirmar recepción
-        </button>
+        </Button>
       )}
       {["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"].includes(order.status) && !order.dispute && (
-        <button
-          type="button"
-          className="bg-white border px-4 py-2 rounded-lg hover:bg-slate-50 disabled:opacity-60"
-          onClick={handleOpenDispute}
-        >
+        <Button type="button" variant="secondary" onClick={handleOpenDispute}>
           Abrir disputa
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -627,22 +633,14 @@ export default function OrderDetail() {
   const renderSellerActions = () => (
     <div className="flex flex-wrap gap-2">
       {order.status === "PAID_HELD" && (
-        <button
-          type="button"
-          className="bg-white border px-4 py-2 rounded-lg hover:bg-slate-50 disabled:opacity-60"
-          onClick={handleStartDelivery}
-        >
+        <Button type="button" variant="secondary" onClick={handleStartDelivery}>
           Iniciar entrega
-        </button>
+        </Button>
       )}
       {order.status === "DELIVERY_IN_PROGRESS" && (
-        <button
-          type="button"
-          className="bg-indigo-600 text-white px-4 py-2 rounded-lg hover:bg-indigo-700 disabled:opacity-60"
-          onClick={handleDeliver}
-        >
+        <Button type="button" variant="primary" onClick={handleDeliver}>
           Marcar entrega
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -650,43 +648,34 @@ export default function OrderDetail() {
   const renderSupportActions = () => (
     <div className="flex flex-wrap gap-2">
       {order.status === "CONFIRMED_BY_BUYER" && (
-        <button
-          type="button"
-          className="bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-500 disabled:opacity-60"
-          onClick={releaseFunds}
-          disabled={releaseBusy}
-        >
+        <Button type="button" variant="success" onClick={releaseFunds} disabled={releaseBusy}>
           {releaseBusy ? "Liberando..." : "Liberar pago (admin)"}
-        </button>
+        </Button>
       )}
       {canJoinAsModerator && (
-        <button
-          type="button"
-          onClick={joinAsModerator}
-          disabled={joinBusy}
-          className="bg-blue-600 text-white px-4 py-2 rounded-lg hover:bg-blue-500 disabled:opacity-60"
-        >
+        <Button type="button" variant="primary" onClick={joinAsModerator} disabled={joinBusy}>
           {joinBusy ? "Uniendo..." : "Aceptar disputa / moderar"}
-        </button>
+        </Button>
       )}
-      {canResolveDispute && order?.dispute?.status === "OPEN" && (
+      {canResolveDispute && order?.dispute?.status === DISPUTE_STATUSES.OPEN && (
         <>
-          <button
+          <Button
             type="button"
+            variant="danger"
             disabled={resolveBusy === "buyer_win"}
             onClick={() => resolveDisputeAction("buyer_win")}
-            className="bg-rose-600 text-white px-4 py-2 rounded-lg hover:bg-rose-500 disabled:opacity-60"
           >
             {resolveBusy === "buyer_win" ? "Resolviendo..." : "Reembolso al comprador"}
-          </button>
-          <button
+          </Button>
+          <Button
             type="button"
+            variant="success"
+            className="bg-emerald-600 hover:bg-emerald-500"
             disabled={resolveBusy === "seller_win"}
             onClick={() => resolveDisputeAction("seller_win")}
-            className="bg-emerald-600 text-white px-4 py-2 rounded-lg hover:bg-emerald-500 disabled:opacity-60"
           >
             {resolveBusy === "seller_win" ? "Resolviendo..." : "Liberar saldo al vendedor"}
-          </button>
+          </Button>
         </>
       )}
     </div>
@@ -695,45 +684,53 @@ export default function OrderDetail() {
   const renderRating = () => {
     if (!order?.viewer_can_rate) return null;
     return (
-      <form onSubmit={submitRating} className="mt-8 rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-        <h3 className="text-lg font-semibold text-slate-900">Calificar la orden</h3>
-        {ratingError && <p className="text-sm text-rose-600">{ratingError}</p>}
-        <div className="flex items-center gap-2">
-          <label className="text-sm font-medium text-slate-700">PuntuaciÃ³n</label>
-          <select
-            value={ratingForm.score}
-            onChange={(e) => setRatingForm((p) => ({ ...p, score: e.target.value }))}
-            className="rounded border border-slate-300 px-3 py-1 text-sm"
-          >
-            {[1, 2, 3, 4, 5].map((n) => (
-              <option key={n} value={n}>
-                {n} - {ratingStars(n)}
-              </option>
-            ))}
-          </select>
-        </div>
-        <textarea
-          rows={3}
-          value={ratingForm.comment}
-          onChange={(e) => setRatingForm((p) => ({ ...p, comment: e.target.value }))}
-          placeholder="Comentario (opcional)"
-          className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-        />
-        <button
-          type="submit"
-          disabled={ratingBusy}
-          className="bg-indigo-600 text-white px-4 py-2 rounded-lg text-sm font-semibold hover:bg-indigo-700 disabled:opacity-60"
-        >
-          {ratingBusy ? "Enviando..." : "Enviar calificaciÃ³n"}
-        </button>
-      </form>
+      <Card>
+        <CardBody className="space-y-3">
+          <h3 className="text-lg font-semibold text-slate-900">Calificar la orden</h3>
+          {ratingError && <p className="text-sm text-rose-600">{ratingError}</p>}
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+            <label className="text-sm font-medium text-slate-700">Puntuación</label>
+            <select
+              value={ratingForm.score}
+              onChange={(e) => setRatingForm((p) => ({ ...p, score: e.target.value }))}
+              className="rounded border border-slate-300 px-3 py-1 text-sm"
+            >
+              {[1, 2, 3, 4, 5].map((n) => (
+                <option key={n} value={n}>
+                  {n} - {ratingStars(n)}
+                </option>
+              ))}
+            </select>
+          </div>
+          <textarea
+            rows={3}
+            value={ratingForm.comment}
+            onChange={(e) => setRatingForm((p) => ({ ...p, comment: e.target.value }))}
+            placeholder="Comentario (opcional)"
+            className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+          />
+          <Button type="submit" onClick={submitRating} disabled={ratingBusy}>
+            {ratingBusy ? "Enviando..." : "Enviar calificación"}
+          </Button>
+        </CardBody>
+      </Card>
     );
   };
+  if (loading) {
+    return (
+      <div className="flex justify-center py-16">
+        <div className="h-12 w-12 animate-spin rounded-full border-4 border-indigo-500 border-t-transparent" />
+      </div>
+    );
+  }
 
   if (!order) {
     return (
-      <div className="flex justify-center py-16">
-        <div className="h-12 w-12 border-4 border-indigo-500 border-t-transparent rounded-full animate-spin" />
+      <div className="flex flex-col items-center gap-3 py-12 text-center text-slate-600">
+        <p>No pudimos cargar la orden.</p>
+        <Button variant="secondary" onClick={() => navigate(-1)}>
+          Volver
+        </Button>
       </div>
     );
   }
@@ -749,96 +746,125 @@ export default function OrderDetail() {
   const isSeller = user && order && String(order.seller_id) === String(user.id);
 
   return (
-    <div className="max-w-5xl mx-auto px-4 py-8 space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-semibold text-slate-900">Orden #{order.id}</h1>
-          <p className="text-sm text-slate-500">Total: {order.total_clp?.toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}</p>
-          <p className="text-sm text-slate-500">Estado: {statusLabel}</p>
-          {isSupportUser && <p className="text-xs text-amber-600">Tu rol: Moderador</p>}
-        </div>
-        <div className="text-sm text-slate-500">
-          <p>Vendedor: {order.seller_name}</p>
-          <p>Comprador: {order.buyer_name}</p>
-        </div>
-      </div>
+    <div className="space-y-6">
+      <Card>
+        <CardHeader className="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <p className="text-xs uppercase text-slate-500">Orden</p>
+            <CardTitle className="text-2xl text-slate-900">#{order.id}</CardTitle>
+            <p className="text-sm text-slate-500">
+              Total: {formatCurrency(order.total_clp)} . Estado: {statusLabel}
+            </p>
+            {isSupportUser && <p className="text-xs text-amber-600">Tu rol: Moderador</p>}
+          </div>
+          <div className="flex flex-col items-end gap-2 text-sm text-slate-600">
+            <Badge variant={statusBadgeVariant[order.status] || "neutral"}>{statusLabel}</Badge>
+            <div className="text-right">
+              <p>Vendedor: {order.seller_name}</p>
+              <p>Comprador: {order.buyer_name}</p>
+            </div>
+          </div>
+        </CardHeader>
+      </Card>
 
       {renderDisputeBlock()}
 
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 flex gap-4">
-          <img src={listingImage} alt={order.listing_title} className="w-36 h-24 object-cover rounded" />
-          <div className="space-y-1 text-sm text-slate-700">
-            <p className="text-xs uppercase text-slate-400">{order.listing_category || "Ãtem"}</p>
-            <p className="font-semibold text-slate-900">{order.listing_title}</p>
-            {order.delivery_payload?.note && <p className="text-xs text-slate-500">Nota: {order.delivery_payload.note}</p>}
-            <p>Precio catÃ¡logo: {order.total_clp?.toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}</p>
-          </div>
-        </div>
+      <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+        <Card>
+          <CardBody className="flex flex-col gap-4 sm:flex-row">
+            <img src={listingImage} alt={order.listing_title} className="h-28 w-40 rounded object-cover" />
+            <div className="space-y-2 text-sm text-slate-700">
+              <p className="text-xs uppercase text-slate-400">{order.listing_category || "ítem"}</p>
+              <p className="text-lg font-semibold text-slate-900">{order.listing_title}</p>
+              {order.delivery_payload?.note && (
+                <p className="text-xs text-slate-500">Nota de entrega: {order.delivery_payload.note}</p>
+              )}
+              <p className="text-sm font-semibold text-slate-900">
+                Precio catálogo: {formatCurrency(order.total_clp)}
+              </p>
+            </div>
+          </CardBody>
+        </Card>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-3">
-          <h3 className="text-sm font-semibold text-slate-900">Acciones</h3>
-          {isBuyer && renderBuyerActions()}
-          {isSeller && renderSellerActions()}
-          {isSupportUser && renderSupportActions()}
-        </div>
+        <Card>
+          <CardBody className="space-y-3">
+            <h3 className="text-sm font-semibold text-slate-900">Acciones</h3>
+            {isBuyer && renderBuyerActions()}
+            {isSeller && renderSellerActions()}
+            {isSupportUser && renderSupportActions()}
+          </CardBody>
+        </Card>
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-[1.2fr_1fr]">
-        <div className="rounded-xl border border-slate-200 bg-white p-4 flex flex-col">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="text-sm font-semibold text-slate-900">Chat de la orden</h3>
+      <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr]">
+        <Card className="h-full">
+          <CardHeader className="flex items-center justify-between">
+            <CardTitle className="text-base">Chat de la orden</CardTitle>
             {msgLoading && <span className="text-xs text-slate-400">Cargando...</span>}
-          </div>
-          {msgError && <p className="text-sm text-rose-600">{msgError}</p>}
-          <div ref={msgListRef} className="flex-1 min-h-[180px] max-h-80 overflow-y-auto space-y-3 pr-2">
-            {messages.map((msg) => (
-              <div key={msg.id} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-sm">
-                <div className="flex items-center justify-between text-xs text-slate-400">
-                  <div className="flex items-center gap-2">
-                    <span className="font-semibold text-slate-700">{msg.sender_name || msg.sender_id}</span>
-                    {msg.is_moderator && (
-                      <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-emerald-700">
-                        Moderador
-                      </span>
-                    )}
+          </CardHeader>
+          <CardBody className="flex h-full flex-col gap-3">
+            {msgError && <p className="text-sm text-rose-600">{msgError}</p>}
+            <div ref={msgListRef} className="min-h-[200px] max-h-80 flex-1 space-y-3 overflow-y-auto pr-2">
+              {messages.map((msg) => (
+                <div key={msg.id} className="rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-sm">
+                  <div className="flex items-center justify-between text-xs text-slate-400">
+                    <div className="flex items-center gap-2">
+                      <span className="font-semibold text-slate-700">{msg.sender_name || msg.sender_id}</span>
+                      {msg.is_moderator && (
+                        <Badge variant="success" className="text-[10px]">
+                          Moderador
+                        </Badge>
+                      )}
+                    </div>
+                    <span>{new Date(msg.created_at).toLocaleString("es-CL")}</span>
                   </div>
-                  <span>{new Date(msg.created_at).toLocaleString("es-CL")}</span>
+                  {msg.body && <p className="mt-1 text-slate-700">{msg.body}</p>}
+                  {msg.image_url && (
+                    <img
+                      src={msg.image_url.startsWith("/uploads") ? `${API_ORIGIN}${msg.image_url}` : msg.image_url}
+                      alt="Adjunto"
+                      className="mt-2 max-h-48 rounded"
+                    />
+                  )}
                 </div>
-                {msg.body && <p className="text-slate-700">{msg.body}</p>}
-                {msg.image_url && (
-                  <img src={msg.image_url.startsWith("/uploads") ? `${API_ORIGIN}${msg.image_url}` : msg.image_url} alt="Adjunto" className="mt-2 max-h-48 rounded" />
-                )}
-              </div>
-            ))}
-          </div>
-          <form onSubmit={handleSendMessage} className="mt-3 space-y-2">
-            <textarea
-              rows={2}
-              value={msgText}
-              onChange={(e) => setMsgText(e.target.value)}
-              placeholder="Escribe un mensaje"
-              className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
-            />
-            <div className="flex items-center gap-2">
-              <input type="file" accept="image/*" onChange={(e) => setMsgFile(e.target.files?.[0] || null)} />
-              <button
-                type="submit"
-                className="ml-auto rounded bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
-              >
-                Enviar
-              </button>
+              ))}
             </div>
-          </form>
-        </div>
+            <form onSubmit={handleSendMessage} className="space-y-2">
+              <textarea
+                rows={2}
+                value={msgText}
+                onChange={(e) => setMsgText(e.target.value)}
+                placeholder="Escribe un mensaje"
+                className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
+              />
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="file"
+                  accept="image/*"
+                  onChange={(e) => setMsgFile(e.target.files?.[0] || null)}
+                  className="text-sm"
+                />
+                <Button type="submit" className="ml-auto">
+                  Enviar
+                </Button>
+              </div>
+            </form>
+          </CardBody>
+        </Card>
 
-        <div className="rounded-xl border border-slate-200 bg-white p-4 space-y-4">
-          <h3 className="text-sm font-semibold text-slate-900">Pagos y seguridad</h3>
-          <p className="text-sm text-slate-600">
-            Pago recibido correctamente. Los fondos estÃ¡n en escrow mientras el vendedor entrega tu pedido.
-          </p>
-          {order?.dispute?.status && <p className="text-sm text-amber-700">Disputa: {order.dispute.status}</p>}
-          {renderFeeBreakdown()}
+        <div className="space-y-4">
+          <Card>
+            <CardBody className="space-y-3">
+              <h3 className="text-sm font-semibold text-slate-900">Pagos y seguridad</h3>
+              <p className="text-sm text-slate-600">
+                Pago recibido correctamente. Los fondos están en escrow mientras el vendedor entrega tu pedido.
+              </p>
+              {order?.dispute?.status && (
+                <p className="text-sm text-amber-700">Disputa: {order.dispute.status}</p>
+              )}
+              {renderFeeBreakdown()}
+            </CardBody>
+          </Card>
           {renderRating()}
         </div>
       </div>

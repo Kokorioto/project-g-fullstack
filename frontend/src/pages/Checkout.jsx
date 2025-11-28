@@ -7,7 +7,7 @@ import { useNavigate } from "react-router-dom";
 import { navigateToWebpay } from "../utils/payments";
 
 const COMMISSION_RATE = 0.05;
-const IVA_RATE = 0.19; // aplicado solo a la comisiÃ³n
+const IVA_RATE = 0.19; // aplicado solo a la comisión
 
 export default function Checkout() {
   const { cartItems } = useShop();
@@ -32,16 +32,16 @@ export default function Checkout() {
 
   const placeOrder = async () => {
     if (!isAuthenticated) {
-      addToast("Inicia sesiÃ³n para confirmar compra", "warning");
+      addToast("Inicia sesión para confirmar compra", "warning");
       return;
     }
     if (cartItems.length === 0) {
-      addToast("Tu carrito estÃ¡ vacÃ­o", "info");
+      addToast("Tu carrito está vací­o", "info");
       return;
     }
     setIsSubmitting(true);
     try {
-      // Flujo mÃ­nimo: tomar solo el primer item y procesar usando listingId
+      // Flujo mínimo: tomar solo el primer item y procesar usando listingId
       const item = cartItems[0];
       const listingId = item.listingId || item.listing_id;
       if (!listingId) throw new Error("El producto no tiene listingId");
@@ -59,7 +59,7 @@ export default function Checkout() {
     <div className="container mx-auto px-4 py-8">
       <h1 className="text-2xl font-semibold text-slate-900 mb-4">Checkout</h1>
       {cartItems.length === 0 ? (
-        <p className="text-slate-600">Tu carrito estÃ¡ vacÃ­o.</p>
+        <p className="text-slate-600">Tu carrito está vací­o.</p>
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
           <div className="lg:col-span-2 space-y-3">
@@ -88,18 +88,18 @@ export default function Checkout() {
                 <span className="inline-flex items-center rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-700">
                   Transparencia
                 </span>
-                <span className="text-xs text-slate-500">ComisiÃ³n 5% + IVA 19% aplicado sobre la comisiÃ³n.</span>
+                <span className="text-xs text-slate-500">Comisión 5% + IVA 19% aplicado sobre la comisión.</span>
               </div>
               <div className="flex justify-between">
-                <span>Precio catÃ¡logo</span>
+                <span>Precio catálogo</span>
                 <span className="font-semibold">{formatCurrency(fee.base)}</span>
               </div>
               <div className="flex justify-between">
-                <span>ComisiÃ³n (5%)</span>
+                <span>Comisión (5%)</span>
                 <span>{formatCurrency(fee.commission)}</span>
               </div>
               <div className="flex justify-between">
-                <span>IVA 19% comisiÃ³n</span>
+                <span>IVA 19% comisión</span>
                 <span>{formatCurrency(fee.commissionIva)}</span>
               </div>
               <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900">
@@ -115,7 +115,7 @@ export default function Checkout() {
               {isSubmitting ? "Confirmando..." : "Confirmar pedido"}
             </button>
             {!isAuthenticated && (
-              <p className="text-xs text-slate-500 mt-2">Debes iniciar sesiÃ³n para completar tu compra.</p>
+              <p className="text-xs text-slate-500 mt-2">Debes iniciar sesión para completar tu compra.</p>
             )}
           </aside>
         </div>
