@@ -1,4 +1,4 @@
-
+﻿
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import {
@@ -155,7 +155,7 @@ export default function OrderDetail() {
   const hasAssignedModerator = Boolean(disputeModeratorId);
   const isAssignedModerator =
     Boolean(disputeModeratorId && user?.id && String(disputeModeratorId) === String(user.id));
-  const parseError = (err, fallback = "No pudimos completar la acción. Inténtalo otra vez.") =>
+  const parseError = (err, fallback = "No pudimos completar la acciÃ³n. IntÃ©ntalo otra vez.") =>
     err?.response?.data?.message || err?.message || fallback;
 
   const isSupportUser = useMemo(() => {
@@ -276,7 +276,7 @@ export default function OrderDetail() {
     setConfirmModal({
       open: true,
       title: "Iniciar entrega",
-      description: "Notificaremos al comprador y quedará registro en el chat.",
+      description: "Notificaremos al comprador y quedarÃ¡ registro en el chat.",
       action: async () => {
         await startDelivery(order.id);
         await load();
@@ -289,7 +289,7 @@ export default function OrderDetail() {
     setConfirmModal({
       open: true,
       title: "Marcar entrega",
-      description: "Envía un mensaje de entrega y archivos si es necesario.",
+      description: "EnvÃ­a un mensaje de entrega y archivos si es necesario.",
       content: (
         <div className="space-y-2">
           <input
@@ -328,8 +328,8 @@ export default function OrderDetail() {
     if (!order) return;
     setConfirmModal({
       open: true,
-      title: "Confirmar recepción",
-      description: "Esto liberará el pago al vendedor tras la validación.",
+      title: "Confirmar recepciÃ³n",
+      description: "Esto liberarÃ¡ el pago al vendedor tras la validaciÃ³n.",
       action: async () => {
         await confirmOrder(order.id);
         await load();
@@ -382,10 +382,10 @@ export default function OrderDetail() {
     if (!order?.dispute?.id) return;
     const confirmText =
       decision === "buyer_win"
-        ? "Resolverás a favor del comprador y se reembolsar el pago. ¿Confirmas?"
-        : "Resolverás a favor del vendedor y se liberará el pago. Confirmas?";
+        ? "ResolverÃ¡s a favor del comprador y se reembolsar el pago. Â¿Confirmas?"
+        : "ResolverÃ¡s a favor del vendedor y se liberarÃ¡ el pago. Confirmas?";
     if (!window.confirm(confirmText)) return;
-    const note = window.prompt("Describe brevemente tu decisión (opcional):", "") || "";
+    const note = window.prompt("Describe brevemente tu decisiÃ³n (opcional):", "") || "";
     setResolveBusy(decision);
     try {
       await resolveDispute(order.dispute.id, {
@@ -426,7 +426,7 @@ export default function OrderDetail() {
       });
       await load();
     } catch (err) {
-      setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificación");
+      setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificaciÃ³n");
     } finally {
       setRatingBusy(false);
     }
@@ -478,15 +478,15 @@ export default function OrderDetail() {
         {showFees && (
           <div className="mt-3 space-y-1 text-sm text-slate-700">
             <div className="flex justify-between">
-              <span>Precio catálogo</span>
+              <span>Precio catÃ¡logo</span>
               <span className="font-semibold">{formatCurrency(bd.base_amount ?? order?.total_clp)}</span>
             </div>
             <div className="flex justify-between">
-              <span>Comisión (5%)</span>
+              <span>ComisiÃ³n (5%)</span>
               <span>{formatCurrency(bd.commission)}</span>
             </div>
             <div className="flex justify-between">
-              <span>IVA 19% de la comisión</span>
+              <span>IVA 19% de la comisiÃ³n</span>
               <span>{formatCurrency(bd.commission_iva)}</span>
             </div>
             <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900">
@@ -543,22 +543,22 @@ export default function OrderDetail() {
                 <span className="font-semibold text-slate-900">{moderatorName}</span>
                 {isAssignedModerator && (
                   <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                    Tú estás a cargo
+                    TÃº estÃ¡s a cargo
                   </span>
                 )}
               </div>
               {moderatorSince && (
-                <p className="mt-1 text-[11px] text-emerald-700">Se unió al chat el {moderatorSince}</p>
+                <p className="mt-1 text-[11px] text-emerald-700">Se uniÃ³ al chat el {moderatorSince}</p>
               )}
             </div>
           ) : (
             <div className="rounded border border-dashed border-amber-200 bg-white px-3 py-2 text-xs text-amber-700">
-              Aún no se asigna un moderador. El primero que se una al chat quedará como responsable y se mostrará aquí.
+              AÃºn no se asigna un moderador. El primero que se una al chat quedarÃ¡ como responsable y se mostrarÃ¡ aquÃ­.
             </div>
           )}
           {dispute.resolution && (
             <p className="text-sm text-amber-800">
-              <span className="font-semibold">Resolución:</span> {dispute.resolution}
+              <span className="font-semibold">ResoluciÃ³n:</span> {dispute.resolution}
             </p>
           )}
           {isSupportUser && (
@@ -585,8 +585,8 @@ export default function OrderDetail() {
             <div className="mt-2 border-t border-amber-100 pt-2 space-y-2">
               <p className="text-xs text-amber-700">
                 {isAssignedModerator
-                  ? "Estás a cargo de esta disputa. Decide el resultado solo después de revisar el chat y las evidencias."
-                  : "Solo un administrador puede forzar la resolución si el moderador asignado no está disponible."}
+                  ? "EstÃ¡s a cargo de esta disputa. Decide el resultado solo despuÃ©s de revisar el chat y las evidencias."
+                  : "Solo un administrador puede forzar la resoluciÃ³n si el moderador asignado no estÃ¡ disponible."}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -619,7 +619,7 @@ export default function OrderDetail() {
     <div className="flex flex-wrap gap-2">
       {["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"].includes(order.status) && (
         <Button type="button" variant="primary" onClick={handleConfirmReception}>
-          Confirmar recepción
+          Confirmar recepciÃ³n
         </Button>
       )}
       {["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"].includes(order.status) && !order.dispute && (
@@ -689,7 +689,7 @@ export default function OrderDetail() {
           <h3 className="text-lg font-semibold text-slate-900">Calificar la orden</h3>
           {ratingError && <p className="text-sm text-rose-600">{ratingError}</p>}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <label className="text-sm font-medium text-slate-700">Puntuación</label>
+            <label className="text-sm font-medium text-slate-700">PuntuaciÃ³n</label>
             <select
               value={ratingForm.score}
               onChange={(e) => setRatingForm((p) => ({ ...p, score: e.target.value }))}
@@ -710,7 +710,7 @@ export default function OrderDetail() {
             className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
           />
           <Button type="submit" onClick={submitRating} disabled={ratingBusy}>
-            {ratingBusy ? "Enviando..." : "Enviar calificación"}
+            {ratingBusy ? "Enviando..." : "Enviar calificaciÃ³n"}
           </Button>
         </CardBody>
       </Card>
@@ -774,13 +774,13 @@ export default function OrderDetail() {
           <CardBody className="flex flex-col gap-4 sm:flex-row">
             <img src={listingImage} alt={order.listing_title} className="h-28 w-40 rounded object-cover" />
             <div className="space-y-2 text-sm text-slate-700">
-              <p className="text-xs uppercase text-slate-400">{order.listing_category || "ítem"}</p>
+              <p className="text-xs uppercase text-slate-400">{order.listing_category || "Ã­tem"}</p>
               <p className="text-lg font-semibold text-slate-900">{order.listing_title}</p>
               {order.delivery_payload?.note && (
                 <p className="text-xs text-slate-500">Nota de entrega: {order.delivery_payload.note}</p>
               )}
               <p className="text-sm font-semibold text-slate-900">
-                Precio catálogo: {formatCurrency(order.total_clp)}
+                Precio catÃ¡logo: {formatCurrency(order.total_clp)}
               </p>
             </div>
           </CardBody>
@@ -857,7 +857,7 @@ export default function OrderDetail() {
             <CardBody className="space-y-3">
               <h3 className="text-sm font-semibold text-slate-900">Pagos y seguridad</h3>
               <p className="text-sm text-slate-600">
-                Pago recibido correctamente. Los fondos están en escrow mientras el vendedor entrega tu pedido.
+                Pago recibido correctamente. Los fondos estÃ¡n en escrow mientras el vendedor entrega tu pedido.
               </p>
               {order?.dispute?.status && (
                 <p className="text-sm text-amber-700">Disputa: {order.dispute.status}</p>
@@ -916,3 +916,4 @@ export default function OrderDetail() {
     </div>
   );
 }
+

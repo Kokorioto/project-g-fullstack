@@ -134,10 +134,10 @@ export default function Navbar() {
         <div className="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
           <div className="flex items-center gap-6">
             <Link to="/" className="flex items-center gap-2 text-lg font-semibold tracking-tight">
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-indigo-500 text-white font-bold">
-                G
+              <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-indigo-500 text-sm font-bold text-white shadow">
+                PG
               </span>
-              <span>Project G</span>
+              <span className="text-base font-semibold tracking-tight text-white">Project G</span>
             </Link>
             <div className="hidden md:flex items-center gap-1">{renderLinks(publicLinks)}</div>
           </div>

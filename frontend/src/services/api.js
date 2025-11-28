@@ -59,6 +59,7 @@ export const publishProduct = async (data) => {
     if (data.name) form.append('name', data.name);
     if (data.description) form.append('description', data.description);
     if (data.category) form.append('category', data.category);
+    if (data.game) form.append('game', data.game);
     if (data.price != null) form.append('price', String(data.price));
     if (data.deliveryTimeHours != null) form.append('deliveryTimeHours', String(data.deliveryTimeHours));
     if (data.stock != null) form.append('stock', String(data.stock));
@@ -167,6 +168,9 @@ export const createBuyOrder = (data) => apiClient.post('/buy-orders', data);
 export const cancelBuyOrder = (id) => apiClient.patch(`/buy-orders/${id}/cancel`);
 export const listGames = () => apiClient.get('/products/games');
 export const askListingQuestion = (id, payload) => apiClient.post(`/products/${id}/questions`, payload);
+export const getListingQuestions = (id) => apiClient.get(`/products/${id}/questions`);
+export const answerListingQuestion = (listingId, questionId, payload) =>
+  apiClient.post(`/products/${listingId}/questions/${questionId}/answer`, payload);
 
 // Subastas en vivo
 export const listAuctions = () => apiClient.get('/auctions');

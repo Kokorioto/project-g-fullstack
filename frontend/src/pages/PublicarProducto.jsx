@@ -13,6 +13,17 @@ const CATEGORY_OPTIONS = [
   { value: "Servicios Creativos", label: "Servicio creativo" },
 ];
 
+const GAME_OPTIONS = [
+  { value: "", label: "Selecciona un juego" },
+  { value: "league-of-legends", label: "League of Legends" },
+  { value: "valorant", label: "Valorant" },
+  { value: "csgo", label: "CS: GO" },
+  { value: "roblox", label: "Roblox" },
+  { value: "ark", label: "ARK" },
+  { value: "hayday", label: "Hay Day" },
+  { value: "otros", label: "Otros" },
+];
+
 const readFileAsDataUrl = (file) =>
   new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -31,6 +42,7 @@ export default function PublicarProducto() {
     title: "",
     description: "",
     category: CATEGORY_OPTIONS[0].value,
+    game: "",
     price: "",
     deliveryTimeHours: "",
     stock: "",
@@ -100,6 +112,7 @@ export default function PublicarProducto() {
         name: formState.title.trim(),
         description: formState.description.trim(),
         category: formState.category,
+        game: formState.game,
         price: numericPrice,
         imageUrl: imageData,
         deliveryTimeHours: formState.deliveryTimeHours
@@ -115,12 +128,14 @@ export default function PublicarProducto() {
         title: "",
         description: "",
         category: CATEGORY_OPTIONS[0].value,
+        game: "",
         price: "",
         deliveryTimeHours: "",
         stock: "",
       });
       setImagePreview(null);
       setImageData(null);
+      setImageFile(null);
       setTimeout(() => {
         navigate(`/productos/${product.id}`);
       }, 1200);
@@ -137,14 +152,11 @@ export default function PublicarProducto() {
   };
 
   return (
-    <div className="flex items-center justify-center min-h-screen bg-slate-100 px-4 py-10">
-      <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-2xl border border-slate-200">
-        <h1 className="text-3xl font-semibold text-slate-900 mb-6">
-          Publica tu oferta digital en Project G
-        </h1>
-        <p className="text-sm text-slate-600 mb-6">
-          Cuida que la información coincida con el activo que ofreces. Nuestro equipo
-          valida cada publicación para evitar fraudes.
+    <div className="flex min-h-screen items-center justify-center bg-slate-100 px-4 py-10">
+      <div className="w-full max-w-2xl rounded-2xl border border-slate-200 bg-white p-8 shadow-xl">
+        <h1 className="mb-6 text-3xl font-semibold text-slate-900">Publica tu oferta digital en Project G</h1>
+        <p className="mb-6 text-sm text-slate-600">
+          Cuida que la información coincida con el activo que ofreces. Nuestro equipo valida cada publicación para evitar fraudes.
         </p>
         {error && <Alert type="error" message={error} />}
         {successMessage && <Alert type="success" message={successMessage} />}
@@ -161,17 +173,14 @@ export default function PublicarProducto() {
               required
               maxLength={120}
               placeholder="Ej: Cuenta Valorant Radiant, logo animado Twitch..."
-              className="mt-1 w-full border border-slate-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               value={formState.title}
               onChange={handleChange}
             />
           </div>
 
           <div>
-            <label
-              htmlFor="description"
-              className="block text-sm font-medium text-slate-700"
-            >
+            <label htmlFor="description" className="block text-sm font-medium text-slate-700">
               Descripción detallada
             </label>
             <textarea
@@ -180,13 +189,13 @@ export default function PublicarProducto() {
               required
               minLength={30}
               placeholder="Describe autenticidad, procesos de entrega y condiciones del servicio."
-              className="mt-1 w-full border border-slate-300 rounded-lg px-4 py-2 h-32 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+              className="mt-1 h-32 w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
               value={formState.description}
               onChange={handleChange}
             />
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             <div>
               <label htmlFor="category" className="block text-sm font-medium text-slate-700">
                 Categoría
@@ -194,11 +203,30 @@ export default function PublicarProducto() {
               <select
                 id="category"
                 name="category"
-                className="mt-1 w-full border border-slate-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={formState.category}
                 onChange={handleChange}
               >
                 {CATEGORY_OPTIONS.map((option) => (
+                  <option key={option.value} value={option.value}>
+                    {option.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label htmlFor="game" className="block text-sm font-medium text-slate-700">
+                Juego
+              </label>
+              <select
+                id="game"
+                name="game"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                value={formState.game}
+                onChange={handleChange}
+              >
+                {GAME_OPTIONS.map((option) => (
                   <option key={option.value} value={option.value}>
                     {option.label}
                   </option>
@@ -217,17 +245,14 @@ export default function PublicarProducto() {
                 required
                 min="0"
                 step="100"
-                className="mt-1 w-full border border-slate-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={formState.price}
                 onChange={handleChange}
               />
             </div>
 
             <div>
-              <label
-                htmlFor="deliveryTimeHours"
-                className="block text-sm font-medium text-slate-700"
-              >
+              <label htmlFor="deliveryTimeHours" className="block text-sm font-medium text-slate-700">
                 Tiempo de entrega (horas)
               </label>
               <input
@@ -236,7 +261,7 @@ export default function PublicarProducto() {
                 type="number"
                 min="1"
                 step="1"
-                className="mt-1 w-full border border-slate-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={formState.deliveryTimeHours}
                 onChange={handleChange}
               />
@@ -252,7 +277,7 @@ export default function PublicarProducto() {
                 type="number"
                 min="0"
                 step="1"
-                className="mt-1 w-full border border-slate-300 rounded-lg px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-4 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                 value={formState.stock}
                 onChange={handleChange}
               />
@@ -268,25 +293,19 @@ export default function PublicarProducto() {
               name="image"
               type="file"
               accept="image/*"
-              className="mt-1 w-full text-sm text-slate-600 file:mr-4 file:py-2 file:px-4 file:rounded file:border-0 file:text-sm file:font-semibold file:bg-indigo-50 file:text-indigo-700 hover:file:bg-indigo-100"
+              className="mt-1 w-full text-sm text-slate-600 file:mr-4 file:rounded file:border-0 file:bg-indigo-50 file:px-4 file:py-2 file:font-semibold file:text-indigo-700 hover:file:bg-indigo-100"
               onChange={handleImageChange}
             />
             {imagePreview && (
-              <img
-                src={imagePreview}
-                alt="Vista previa"
-                className="mt-4 h-48 w-full object-cover rounded-lg border"
-              />
+              <img src={imagePreview} alt="Vista previa" className="mt-4 h-48 w-full rounded-lg border object-cover" />
             )}
-            <p className="text-xs text-slate-500 mt-2">
-              Recomendamos imágenes 1200x800 px, sin logos de terceros.
-            </p>
+            <p className="mt-2 text-xs text-slate-500">Recomendamos imágenes 1200x800 px, sin logos de terceros.</p>
           </div>
 
           <button
             type="submit"
             disabled={isSubmitting}
-            className="w-full bg-indigo-600 text-white py-3 rounded-lg font-medium hover:bg-indigo-700 transition disabled:opacity-60"
+            className="w-full rounded-lg bg-indigo-600 py-3 font-medium text-white transition hover:bg-indigo-700 disabled:opacity-60"
           >
             {isSubmitting ? "Publicando..." : "Publicar anuncio"}
           </button>
@@ -295,12 +314,3 @@ export default function PublicarProducto() {
     </div>
   );
 }
-
-
-
-
-
-
-
-
-

@@ -281,7 +281,7 @@ export default function Catalogo() {
                 <Link to={`/productos/${product.id}`} className="flex-1">
                   <Button className="w-full">Comprar / ver detalle</Button>
                 </Link>
-                <Link to={`/perfil-publico/${sellerId}`} className="flex-1">
+                <Link to={`/productos/${product.id}?consultar=1`} className="flex-1">
                   <Button variant="secondary" className="w-full">
                     Consultar vendedor
                   </Button>

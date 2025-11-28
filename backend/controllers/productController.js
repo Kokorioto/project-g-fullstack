@@ -1,4 +1,4 @@
-import { pool } from "../config/db.js";
+﻿import { pool } from "../config/db.js";
 import fs from "fs";
 import path from "path";
 import { notify } from "../services/notifications.js";
@@ -76,6 +76,32 @@ const normaliseCategories = (raw) => {
   if (!raw) return [];
   const arr = Array.isArray(raw) ? raw : String(raw).split(",");
   return arr.map((v) => String(v).trim()).filter(Boolean);
+};
+
+const slugifyLocal = (value) =>
+  String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+
+const findOrCreateGame = async (client, raw) => {
+  if (!raw) return null;
+  const slug = slugifyLocal(String(raw));
+  if (!slug || slug === "otros" || slug === "otro") return null;
+  const name = String(raw).trim();
+  const existing = await client.query("SELECT id FROM games WHERE slug = $1 OR LOWER(name) = LOWER($2)", [
+    slug,
+    name,
+  ]);
+  if (existing.rowCount > 0) return existing.rows[0].id;
+  const inserted = await client.query(
+    "INSERT INTO games (name, slug) VALUES ($1,$2) ON CONFLICT (slug) DO UPDATE SET name = EXCLUDED.name RETURNING id",
+    [name, slug]
+  );
+  return inserted.rows[0]?.id || null;
 };
 
 const PRODUCT_SELECT = `
@@ -273,6 +299,8 @@ export const createProduct = async (req, res) => {
     imageUrl,
     deliveryTimeHours,
     stock,
+    game,
+    gameSlug,
   } = req.body || {};
   const sellerId = req.user?.id;
   if (!sellerId) {
@@ -348,6 +376,21 @@ export const createProduct = async (req, res) => {
     values.push(numericDeliveryTime);
     idx += 1;
   }
+  // Resolver juego (opcional)
+  const gameInput = gameSlug || game;
+  if (gameInput) {
+    try {
+      const gameId = await findOrCreateGame(pool, gameInput);
+      if (gameId) {
+        columns.push("game_id");
+        placeholders.push(`$${idx}`);
+        values.push(gameId);
+        idx += 1;
+      }
+    } catch (e) {
+      console.error("No se pudo asociar juego", e);
+    }
+  }
 
   try {
     if (imageUrl && /^https?:\/\//i.test(String(imageUrl).trim())) {
@@ -397,6 +440,8 @@ export const updateProduct = async (req, res) => {
     deliveryTimeHours,
     stock,
     status,
+    game,
+    gameSlug,
   } = req.body || {};
   const actor = req.user || {};
   try {
@@ -463,6 +508,13 @@ export const updateProduct = async (req, res) => {
       }
       sets.push(`stock = $${i}`);
       values.push(Math.floor(numericStock));
+      i += 1;
+    }
+    if (game !== undefined || gameSlug !== undefined) {
+      const input = gameSlug || game;
+      const gameId = input ? await findOrCreateGame(pool, input) : null;
+      sets.push(`game_id = $${i}`);
+      values.push(gameId);
       i += 1;
     }
     if (status !== undefined) {
@@ -565,11 +617,11 @@ export const askListingQuestion = async (req, res) => {
   const { id } = req.params;
   const { question } = req.body || {};
   if (!question || !String(question).trim()) {
-    return res.status(422).json({ message: 'La pregunta no puede estar vac�a' });
+    return res.status(422).json({ message: 'La pregunta no puede estar vacía' });
   }
   try {
     const listing = await pool.query('SELECT id, seller_id, title FROM listings WHERE id=$1', [id]);
-    if (listing.rowCount === 0) return res.status(404).json({ message: 'Publicaci�n no existe' });
+    if (listing.rowCount === 0) return res.status(404).json({ message: 'Publicación no existe' });
     const sellerId = listing.rows[0].seller_id;
     if (String(sellerId) === String(buyerId)) {
       return res.status(400).json({ message: 'No puedes consultarte a ti mismo' });
@@ -588,3 +640,84 @@ export const askListingQuestion = async (req, res) => {
     return res.status(500).json({ message: 'No se pudo enviar la pregunta' });
   }
 };
+
+export const listListingQuestions = async (req, res) => {
+  const actor = req.user;
+  const { id } = req.params;
+  if (!actor) return res.status(401).json({ message: "No autenticado" });
+  try {
+    const listing = await pool.query("SELECT id, seller_id FROM listings WHERE id=$1", [id]);
+    if (listing.rowCount === 0) return res.status(404).json({ message: "Publicación no existe" });
+    const sellerId = listing.rows[0].seller_id;
+    const isSeller = String(sellerId) === String(actor.id);
+    const isAdmin = actor.role === "admin" || actor.isSuperadmin;
+    const params = [id];
+    let filterByBuyer = "";
+    if (!isSeller && !isAdmin) {
+      filterByBuyer = "AND q.buyer_id = $2";
+      params.push(actor.id);
+    }
+    const { rows } = await pool.query(
+      `SELECT q.id,
+              q.question,
+              q.answer,
+              q.created_at,
+              q.answered_at,
+              q.buyer_id,
+              COALESCE(u.nombre, u.username, u.email) AS buyer_name
+       FROM listing_questions q
+       LEFT JOIN users u ON u.id = q.buyer_id
+       WHERE q.listing_id = $1
+       ${filterByBuyer}
+       ORDER BY q.created_at DESC`,
+      params
+    );
+    return res.json(rows);
+  } catch (e) {
+    console.error("Error listando preguntas", e);
+    return res.status(500).json({ message: "No se pudieron cargar las preguntas" });
+  }
+};
+
+export const answerListingQuestion = async (req, res) => {
+  const actor = req.user;
+  const { id, questionId } = req.params;
+  const { answer } = req.body || {};
+  const trimmed = String(answer || "").trim();
+  if (!trimmed) return res.status(422).json({ message: "La respuesta no puede estar vacía" });
+  try {
+    const listing = await pool.query("SELECT seller_id FROM listings WHERE id=$1", [id]);
+    if (listing.rowCount === 0) return res.status(404).json({ message: "Publicación no existe" });
+    const sellerId = listing.rows[0].seller_id;
+    const isSeller = String(sellerId) === String(actor?.id);
+    const isAdmin = actor && (actor.role === "admin" || actor.isSuperadmin);
+    if (!isSeller && !isAdmin) return res.status(403).json({ message: "No autorizado" });
+
+    const existing = await pool.query(
+      "SELECT id, buyer_id FROM listing_questions WHERE id=$1 AND listing_id=$2",
+      [questionId, id]
+    );
+    if (existing.rowCount === 0) return res.status(404).json({ message: "Pregunta no encontrada" });
+    const buyerId = existing.rows[0].buyer_id;
+
+    const { rows } = await pool.query(
+      `UPDATE listing_questions
+       SET answer = $1,
+           answered_at = now(),
+           answered_by = $2
+       WHERE id = $3
+       RETURNING id, question, answer, answered_at, buyer_id, created_at`,
+      [trimmed, actor.id, questionId]
+    );
+    try {
+      await notify(buyerId, "LISTING_ANSWER", { listing_id: id, question_id: questionId });
+    } catch {}
+    return res.json(rows[0]);
+  } catch (e) {
+    console.error("Error respondiendo pregunta", e);
+    return res.status(500).json({ message: "No se pudo responder la pregunta" });
+  }
+};
+
+
+
