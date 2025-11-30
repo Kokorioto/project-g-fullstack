@@ -2,6 +2,7 @@ import bcrypt from "bcrypt";
 import { pool } from "../config/db.js";
 import { logAudit } from "../utils/audit.js";
 import { notify } from "../services/notifications.js";
+import { getPlatformUserId } from "../services/platformWalletService.js";
 
 const sanitizeUserRow = (row) => ({
   id: row.id,
@@ -185,7 +186,7 @@ export const adminApproveVerification = async (req, res) => {
         return res.status(404).json({ message: "Solicitud no encontrada" });
       }
       const userId = rows[0].user_id;
-      await client.query("UPDATE users SET is_verified = TRUE WHERE id = $1", [userId]);
+      await client.query("UPDATE users SET is_verified = TRUE, kyc_status = 'approved', updated_at=now() WHERE id = $1", [userId]);
       await client.query("COMMIT");
       await logAudit(req.user?.id, "approve_verification", "verification_requests", id, { userId });
       return res.json({ ok: true });
@@ -274,31 +275,198 @@ export async function adminListPayoutRequests(req, res, next) {
 }
 
 export async function adminUpdatePayoutStatus(req, res, next) {
+  const adminId = req.user?.id;
   const { id } = req.params;
   const { status, notes } = req.body || {};
-  const allowed = new Set(['pending', 'in_review', 'paid', 'rejected']);
-  if (!allowed.has(status)) {
-    return res.status(422).json({ message: 'Estado inválido' });
+  const allowed = ["pending", "in_review", "paid", "rejected"];
+  if (!allowed.includes(status)) {
+    return res.status(400).json({ message: "Estado inválido para retiro." });
   }
+
+  const client = await pool.connect();
+
   try {
-    const current = await pool.query('SELECT * FROM payout_requests WHERE id=$1', [id]);
-    if (current.rowCount === 0) return res.status(404).json({ message: 'Retiro no existe' });
-    const update = await pool.query(
-      `UPDATE payout_requests
-       SET status=$2,
-           notes=$3,
-           reviewed_at = CASE WHEN $2 IN ('paid','rejected') THEN now() ELSE reviewed_at END,
-           reviewed_by = CASE WHEN $2 IN ('paid','rejected') THEN $4 ELSE reviewed_by END
-       WHERE id=$1 RETURNING *`,
-      [id, status, notes || null, req.user.id]
+    await client.query("BEGIN");
+
+    const { rows: payoutRows } = await client.query(
+      `SELECT * FROM payout_requests WHERE id = $1 FOR UPDATE`,
+      [id]
     );
-    if (status === 'paid') {
-      try { await notify(update.rows[0].user_id, 'PAYOUT_PAID', { amount: update.rows[0].amount_clp }); } catch {}
+
+    if (payoutRows.length === 0) {
+      await client.query("ROLLBACK");
+      return res.status(404).json({ message: "Retiro no encontrado." });
     }
-    return res.json(update.rows[0]);
+
+    const payout = payoutRows[0];
+
+    if (payout.status === "paid" && status === "paid") {
+      await client.query("COMMIT");
+      return res.json(payout);
+    }
+
+    if (status !== "paid") {
+      const { rows: updatedRows } = await client.query(
+        `
+        UPDATE payout_requests
+        SET status = $2,
+            notes = $3,
+            reviewed_at = CASE
+              WHEN $2 IN ('paid', 'rejected') THEN NOW()
+              ELSE reviewed_at
+            END,
+            reviewed_by = CASE
+              WHEN $2 IN ('paid', 'rejected') THEN $4
+              ELSE reviewed_by
+            END
+        WHERE id = $1
+        RETURNING *
+        `,
+        [id, status, notes || null, adminId]
+      );
+
+      await client.query("COMMIT");
+
+      const updated = updatedRows[0];
+      logAudit("ADMIN_PAYOUT_STATUS_CHANGED", {
+        admin_id: adminId,
+        payout_id: id,
+        status_before: payout.status,
+        status_after: status,
+      });
+
+      return res.json(updated);
+    }
+
+    const userId = payout.user_id;
+    const amount = Number(payout.amount_clp || 0);
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      throw new Error("Monto de retiro inválido en payout_requests.");
+    }
+
+    const { rows: userRows } = await client.query(
+      `SELECT id, wallet_balance_clp FROM users WHERE id = $1 FOR UPDATE`,
+      [userId]
+    );
+
+    if (userRows.length === 0) {
+      throw new Error("Usuario asociado al retiro no existe.");
+    }
+
+    const currentBalance = Number(userRows[0].wallet_balance_clp || 0);
+    const newBalance = currentBalance - amount;
+
+    await client.query(
+      `
+      UPDATE users
+      SET wallet_balance_clp = $2
+      WHERE id = $1
+      `,
+      [userId, newBalance]
+    );
+
+    await client.query(
+      `
+      INSERT INTO wallet_transactions (
+        user_id,
+        type,
+        amount_clp,
+        reference,
+        note,
+        created_at
+      ) VALUES (
+        $1,
+        'PAYOUT_WITHDRAWAL',
+        $2,
+        $3,
+        'Retiro pagado por administrador',
+        NOW()
+      )
+      `,
+      [userId, -amount, `payout:${id}`]
+    );
+
+    const { rows: updatedRows } = await client.query(
+      `
+      UPDATE payout_requests
+      SET status = 'paid',
+          notes = $3,
+          reviewed_at = NOW(),
+          reviewed_by = $2
+      WHERE id = $1
+      RETURNING *
+      `,
+      [id, adminId, notes || null]
+    );
+
+    await client.query("COMMIT");
+
+    const updated = updatedRows[0];
+
+    logAudit("ADMIN_PAYOUT_MARK_PAID", {
+      admin_id: adminId,
+      payout_id: id,
+      amount_clp: amount,
+      old_status: payout.status,
+      new_status: "paid",
+    });
+
+    try {
+      await notify(updated.user_id, "PAYOUT_PAID", { amount: updated.amount_clp });
+    } catch {
+      /* ignore notification errors */
+    }
+
+    return res.json(updated);
   } catch (err) {
+    try {
+      await client.query("ROLLBACK");
+    } catch {
+      /* ignore */
+    }
     console.error('Error actualizando retiro', err);
     return res.status(500).json({ message: 'No se pudo actualizar el retiro' });
+  } finally {
+    client.release();
+  }
+}
+
+export async function adminPlatformFinanceSummary(req, res) {
+  try {
+    const platformId = await getPlatformUserId(pool);
+    const { rows: balanceRows } = await pool.query(
+      "SELECT wallet_balance_clp FROM users WHERE id=$1",
+      [platformId]
+    );
+    const { rows: aggRows } = await pool.query(
+      `SELECT
+          COALESCE(SUM(CASE WHEN type='PLATFORM_ORDER_CHARGE' THEN amount_clp ELSE 0 END),0) AS total_order_charges,
+          COALESCE(SUM(CASE WHEN type='PLATFORM_PAYOUT_SELLER' THEN ABS(amount_clp) ELSE 0 END),0) AS total_payouts_sellers,
+          COALESCE(SUM(CASE WHEN type='PLATFORM_REFUND_BUYER' THEN ABS(amount_clp) ELSE 0 END),0) AS total_refunds_buyers,
+          COALESCE(SUM(CASE WHEN type='PLATFORM_PLATFORM_FEE' THEN amount_clp ELSE 0 END),0) AS total_platform_fee
+       FROM wallet_transactions
+       WHERE user_id = $1`,
+      [platformId]
+    );
+    const agg = aggRows[0] || {};
+    return res.json({
+      platform_user_id: platformId,
+      current_balance_clp: Number(balanceRows[0]?.wallet_balance_clp || 0),
+      balance_clp: Number(balanceRows[0]?.wallet_balance_clp || 0),
+      totals: {
+        order_charges: Number(agg.total_order_charges || 0),
+        total_charged_to_buyers: Number(agg.total_order_charges || 0),
+        payouts_to_sellers: Math.abs(Number(agg.total_payouts_sellers || 0)),
+        total_paid_to_sellers: Math.abs(Number(agg.total_payouts_sellers || 0)),
+        refunds_to_buyers: Math.abs(Number(agg.total_refunds_buyers || 0)),
+        total_refunded_to_buyers: Math.abs(Number(agg.total_refunds_buyers || 0)),
+        platform_fee: Number(agg.total_platform_fee || 0),
+      },
+    });
+  } catch (err) {
+    console.error("Error obteniendo resumen plataforma", err);
+    return res.status(500).json({ message: "No se pudo obtener el resumen" });
   }
 }
 

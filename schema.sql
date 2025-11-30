@@ -320,6 +320,36 @@ BEGIN
   END IF;
   IF NOT EXISTS (
     SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='orders' AND column_name='price_base'
+  ) THEN
+    ALTER TABLE orders ADD COLUMN price_base INTEGER;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='orders' AND column_name='commission_fee'
+  ) THEN
+    ALTER TABLE orders ADD COLUMN commission_fee INTEGER;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='orders' AND column_name='commission_vat'
+  ) THEN
+    ALTER TABLE orders ADD COLUMN commission_vat INTEGER;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='orders' AND column_name='buyer_total'
+  ) THEN
+    ALTER TABLE orders ADD COLUMN buyer_total INTEGER;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='orders' AND column_name='seller_amount'
+  ) THEN
+    ALTER TABLE orders ADD COLUMN seller_amount INTEGER;
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
     WHERE table_schema='public' AND table_name='orders' AND column_name='released_at'
   ) THEN
     ALTER TABLE orders ADD COLUMN released_at TIMESTAMPTZ;
@@ -384,12 +414,17 @@ CREATE TABLE IF NOT EXISTS orders (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   buyer_id  UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
   seller_id UUID NOT NULL REFERENCES users(id) ON DELETE RESTRICT,
-  listing_id UUID NOT NULL REFERENCES listings(id) ON DELETE RESTRICT,
-  quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
-  unit_price_clp NUMERIC(12,2) NOT NULL CHECK (unit_price_clp >= 0),
-  fee_pct NUMERIC(5,2) NOT NULL DEFAULT 5.00 CHECK (fee_pct BETWEEN 0 AND 100),
-  fee_clp NUMERIC(12,2) GENERATED ALWAYS AS (
-    round( (unit_price_clp * quantity) * (fee_pct/100.0), 2)
+    listing_id UUID NOT NULL REFERENCES listings(id) ON DELETE RESTRICT,
+    quantity INTEGER NOT NULL DEFAULT 1 CHECK (quantity > 0),
+    unit_price_clp NUMERIC(12,2) NOT NULL CHECK (unit_price_clp >= 0),
+    price_base INTEGER,
+    commission_fee INTEGER,
+    commission_vat INTEGER,
+    buyer_total INTEGER,
+    seller_amount INTEGER,
+    fee_pct NUMERIC(5,2) NOT NULL DEFAULT 5.00 CHECK (fee_pct BETWEEN 0 AND 100),
+    fee_clp NUMERIC(12,2) GENERATED ALWAYS AS (
+      round( (unit_price_clp * quantity) * (fee_pct/100.0), 2)
   ) STORED,
   total_clp NUMERIC(12,2) GENERATED ALWAYS AS (
     round( (unit_price_clp * quantity) * (1 + (fee_pct/100.0)), 2)

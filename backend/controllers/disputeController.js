@@ -1,9 +1,12 @@
-﻿import { pool } from "../config/db.js";
+import { pool } from "../config/db.js";
 import { canTransition } from "../services/orderState.js";
 import { logAudit } from "../utils/audit.js";
 import { notify } from "../services/notifications.js";
 import { notifyUsers } from "../services/ws.js";
 import { insertSystemMessage } from "../services/orderMessages.js";
+import { withFeeBreakdown } from "../utils/pricing.js";
+import { creditPlatform, debitPlatform } from "../services/platformWalletService.js";
+import { releaseToSeller } from "../services/orderPayoutService.js";
 
 const ALLOWED_OPEN_STATUSES = new Set(["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"]);
 
@@ -41,7 +44,7 @@ export async function createDispute(req, res, next) {
     }
     if (!ALLOWED_OPEN_STATUSES.has(o.status)) {
       throw Object.assign(
-        new Error("Solo puedes disputar ÃƒÂ³rdenes en estados de pago retenido o entrega"),
+        new Error("Solo puedes disputar órdenes en estados de pago retenido o entrega"),
         { status: 409 }
       );
     }
@@ -66,17 +69,22 @@ export async function createDispute(req, res, next) {
       [order_id]
     );
 
-    await client.query(
-      `INSERT INTO dispute_events(dispute_id, action, performed_by, metadata)
-       VALUES ($1,'CREATED',$2,$3)`,
-      [dispute.rows[0].id, userId, JSON.stringify({ reason: normalizedReason, actor: isBuyer ? "buyer" : "seller" })]
-    );
     const actorLabel = isBuyer ? "comprador" : "vendedor";
     const systemMessage = await insertSystemMessage(
       client,
       order_id,
       userId,
       `El ${actorLabel} abrió una disputa: ${normalizedReason}`
+    );
+
+    await client.query(
+      `INSERT INTO dispute_events(dispute_id, action, performed_by, metadata)
+       VALUES ($1,'OPENED',$2,$3)`,
+      [
+        dispute.rows[0].id,
+        userId,
+        JSON.stringify({ reason: normalizedReason, actor: isBuyer ? "buyer" : "seller" }),
+      ]
     );
 
     await client.query("COMMIT");
@@ -189,12 +197,9 @@ export async function resolveDispute(req, res, next) {
   const { id } = req.params;
   const { decision, resolution_note } = req.body || {};
   if (!["buyer_win", "seller_win"].includes(decision)) {
-    return res.status(422).json({ message: "decision debe ser buyer_win o seller_win" });
+    return res.status(422).json({ message: "decision inválida" });
   }
-  const decisionStatus = decision === "buyer_win" ? "BUYER_WIN" : "SELLER_WIN";
-  const targetOrderStatus = decision === "buyer_win" ? "REFUNDED" : "RELEASED";
-  const note = resolution_note ? String(resolution_note).trim().slice(0, 500) : null;
-
+  const note = resolution_note ? String(resolution_note).slice(0, 1000) : null;
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -203,9 +208,11 @@ export async function resolveDispute(req, res, next) {
       throw Object.assign(new Error("Disputa no existe"), { status: 404 });
     }
     const d = dispute.rows[0];
-    const statusUpper = String(d.status || "").trim().toUpperCase();
-    if (statusUpper !== "OPEN") {
-      throw Object.assign(new Error(`La disputa ya fue resuelta (estado ${d.status})`), { status: 409 });
+    const statusNormalized = String(d.status || "OPEN").trim().toUpperCase();
+    if (statusNormalized !== "OPEN") {
+      throw Object.assign(new Error(`La disputa ya fue resuelta (estado ${d.status || "desconocido"})`), {
+        status: 409,
+      });
     }
     if (d.moderator_id && String(d.moderator_id) !== String(adminId) && !req.user.isSuperadmin) {
       throw Object.assign(new Error("Otro moderador tiene este caso"), { status: 409 });
@@ -213,6 +220,8 @@ export async function resolveDispute(req, res, next) {
 
     const order = await client.query("SELECT * FROM orders WHERE id=$1 FOR UPDATE", [d.order_id]);
     const o = order.rows[0];
+    const decisionStatus = decision === "buyer_win" ? "BUYER_WIN" : "SELLER_WIN";
+    const targetOrderStatus = decision === "buyer_win" ? "REFUNDED" : "RELEASED";
     if (!canTransition(o.status, targetOrderStatus)) {
       throw Object.assign(
         new Error(`No se puede mover la orden a ${targetOrderStatus} desde ${o.status}`),
@@ -220,7 +229,10 @@ export async function resolveDispute(req, res, next) {
       );
     }
 
-    const amount = Number(o.total_clp || 0);
+    const amounts = withFeeBreakdown(o);
+    const buyerTotal = Number(o.buyer_total ?? amounts?.buyer_total ?? amounts?.total ?? o.total_clp ?? 0);
+    const sellerAmount = Number(o.seller_amount ?? amounts?.seller_amount ?? amounts?.base_amount ?? 0);
+    const commissionTotal = Number(amounts?.commission_fee ?? 0) + Number(amounts?.commission_vat ?? 0);
     const updatedDispute = await client.query(
       `UPDATE disputes
        SET status=$2, resolution=$3, updated_at=now()
@@ -234,29 +246,33 @@ export async function resolveDispute(req, res, next) {
       [d.order_id, targetOrderStatus]
     );
 
-    // Ajustar wallet de acuerdo a la resolución
-    if (amount > 0) {
-      if (decision === "buyer_win") {
-        await client.query(
-          `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
-          [amount, d.buyer_id]
-        );
-        await client.query(
-          `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
-           VALUES ($1,$2,$3,$4,$5)`,
-          [d.buyer_id, "DISPUTE_REFUND", amount, d.order_id, "Reembolso por disputa"]
-        );
-      } else {
-        await client.query(
-          `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
-          [amount, d.seller_id]
-        );
-        await client.query(
-          `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
-           VALUES ($1,$2,$3,$4,$5)`,
-          [d.seller_id, "DISPUTE_RELEASE", amount, d.order_id, "Liberación por disputa"]
-        );
-      }
+    if (decision === "buyer_win" && buyerTotal > 0) {
+      await client.query(
+        `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
+        [buyerTotal, d.buyer_id]
+      );
+      await client.query(
+        `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
+         VALUES ($1,$2,$3,$4,$5)`,
+        [d.buyer_id, "DISPUTE_REFUND", buyerTotal, d.order_id, "Reembolso por disputa"]
+      );
+      await debitPlatform({
+        client,
+        amount: buyerTotal,
+        type: "PLATFORM_REFUND_BUYER",
+        reference: `order:${d.order_id}`,
+        note: "Reembolso por disputa a favor del comprador",
+      });
+    } else if (decision === "seller_win" && sellerAmount > 0) {
+      await releaseToSeller({
+        client,
+        order: o,
+        actorId: adminId,
+        status: targetOrderStatus,
+        walletTxType: "DISPUTE_RELEASE",
+        sellerNote: "Liberación por disputa",
+        confirmationFlag: null,
+      });
     }
 
     const systemMessage = await insertSystemMessage(
@@ -326,9 +342,11 @@ export async function assignDisputeModerator(req, res, next) {
       throw Object.assign(new Error("Disputa no existe"), { status: 404 });
     }
     const d = dispute.rows[0];
-    const statusUpperAssign = String(d.status || "").trim().toUpperCase();
-    if (statusUpperAssign !== "OPEN") {
-      throw Object.assign(new Error(`La disputa ya está cerrada (estado ${d.status})`), { status: 409 });
+    const statusNormalized = String(d.status || "OPEN").trim().toUpperCase();
+    if (statusNormalized !== "OPEN") {
+      throw Object.assign(new Error(`La disputa ya está cerrada (estado ${d.status || "desconocido"})`), {
+        status: 409,
+      });
     }
     if (d.moderator_id && String(d.moderator_id) !== String(adminId) && !isSuperadmin) {
       throw Object.assign(new Error("Otro moderador ya tomó este caso"), { status: 409 });
@@ -342,7 +360,7 @@ export async function assignDisputeModerator(req, res, next) {
 
     const updated = await client.query(
       `UPDATE disputes
-       SET moderator_id=$2, moderator_joined_at=now(), status='OPEN'
+       SET moderator_id=$2, moderator_joined_at=now()
        WHERE id=$1
        RETURNING *`,
       [id, adminId]
@@ -384,11 +402,6 @@ export async function assignDisputeModerator(req, res, next) {
     return res.json({
       ...updated.rows[0],
       moderator_name: displayName,
-      moderator: {
-        id: adminId,
-        name: displayName,
-        joined_at: updated.rows[0].moderator_joined_at,
-      },
     });
   } catch (err) {
     try {
@@ -407,7 +420,3 @@ export default {
   resolveDispute,
   assignDisputeModerator,
 };
-
-
-
-

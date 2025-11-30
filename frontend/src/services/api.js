@@ -48,6 +48,7 @@ export const adminRejectVerification = (id) => apiClient.post(`/admin/verificati
 export const adminListPayouts = () => apiClient.get('/admin/payouts');
 export const adminUpdatePayoutStatus = (id, data) => apiClient.post(`/admin/payouts/${id}/status`, data);
 export const adminUpdateKycStatus = (id, data) => apiClient.post(`/admin/users/${id}/kyc`, data);
+export const adminPlatformSummary = () => apiClient.get("/admin/finance/platform/summary");
 export const getProducts = (params) => apiClient.get("/products", { params });
 export const getProductById = (id) => apiClient.get(`/products/${id}`);
 export const publishProduct = async (data) => {

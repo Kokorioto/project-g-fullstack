@@ -5,6 +5,24 @@ import jwt from "../utils/jwt.js";
 
 dotenv.config();
 
+// Fallback de auditoría para evitar ReferenceError si no hay logAudit global disponible
+const logAudit =
+  typeof globalThis.logAudit === "function"
+    ? (...args) => {
+        try {
+          return globalThis.logAudit(...args);
+        } catch {
+          return undefined;
+        }
+      }
+    : (...args) => {
+        try {
+          console.log("[AUDIT]", ...args);
+        } catch {
+          /* no-op */
+        }
+      };
+
 const formatUserPayload = (user) => ({
   id: user.id,
   nombre: user.nombre,
@@ -22,7 +40,37 @@ const formatUserPayload = (user) => ({
   premium_plan: user.premium_plan || "free",
   premium_since: user.premium_since,
   premium_until: user.premium_until,
+  kyc_status: user.kyc_status || "not_submitted",
 });
+
+async function getWalletAndLockedForUser(userId) {
+  const { rows } = await pool.query(
+    `
+    SELECT
+      COALESCE(u.wallet_balance_clp, 0) AS wallet_balance_clp,
+      COALESCE((
+        SELECT SUM(pr.amount_clp)
+        FROM payout_requests pr
+        WHERE pr.user_id = u.id
+          AND pr.status IN ('pending', 'in_review')
+      ), 0) AS locked_for_payout_clp
+    FROM users u
+    WHERE u.id = $1
+    `,
+    [userId]
+  );
+
+  const row = rows[0] || { wallet_balance_clp: 0, locked_for_payout_clp: 0 };
+  const walletBalance = Number(row.wallet_balance_clp || 0);
+  const lockedForPayout = Number(row.locked_for_payout_clp || 0);
+  const withdrawable = Math.max(walletBalance - lockedForPayout, 0);
+
+  return {
+    walletBalance,
+    lockedForPayout,
+    withdrawable,
+  };
+}
 
 // Registrar nuevo usuario
 export const registerUser = async (req, res) => {
@@ -140,7 +188,7 @@ export const getMe = async (req, res) => {
   try {
     const { rows } = await pool.query(
       `SELECT id, nombre, email, username, role, status, is_verified, is_superadmin, created_at,
-              wallet_balance_clp, premium_plan, premium_since, premium_until
+              wallet_balance_clp, premium_plan, premium_since, premium_until, kyc_status
        FROM users WHERE id = $1`,
       [id]
     );
@@ -272,10 +320,11 @@ export const getFinancialProfile = async (req, res) => {
     );
     if (users.length === 0) return res.status(404).json({ message: 'Usuario no encontrado' });
     const profile = users[0];
+    const { walletBalance, lockedForPayout, withdrawable } = await getWalletAndLockedForUser(userId);
     const { rows: balanceRows } = await pool.query(
       `SELECT
-         COALESCE(SUM(CASE WHEN status='RELEASED' THEN total_clp ELSE 0 END),0) AS released_total,
-         COALESCE(SUM(CASE WHEN status='CONFIRMED_BY_BUYER' THEN total_clp ELSE 0 END),0) AS awaiting_release
+         COALESCE(SUM(CASE WHEN status='RELEASED' THEN COALESCE(seller_amount, price_base, round(unit_price_clp * quantity)) ELSE 0 END),0) AS released_total,
+         COALESCE(SUM(CASE WHEN status='CONFIRMED_BY_BUYER' THEN COALESCE(seller_amount, price_base, round(unit_price_clp * quantity)) ELSE 0 END),0) AS awaiting_release
        FROM orders WHERE seller_id=$1`,
       [userId]
     );
@@ -290,10 +339,24 @@ export const getFinancialProfile = async (req, res) => {
     const awaiting = Number(balanceRows[0]?.awaiting_release || 0);
     const locked = Number(payoutRows[0]?.locked_total || 0);
     const withdrawn = Number(payoutRows[0]?.paid_total || 0);
-    const available = Math.max(released - locked - withdrawn, 0);
+    const available = withdrawable;
+    profile.wallet_balance_clp = walletBalance;
+    profile.locked_for_payout_clp = lockedForPayout;
+    profile.withdrawable_balance_clp = withdrawable;
+    profile.available = available;
     return res.json({
       profile,
-      balances: { released, awaiting_release: awaiting, locked, withdrawn, available, currency: 'CLP' },
+      balances: {
+        released,
+        awaiting_release: awaiting,
+        locked,
+        withdrawn,
+        available,
+        currency: 'CLP',
+        wallet_balance_clp: walletBalance,
+        locked_for_payout_clp: lockedForPayout,
+        withdrawable_balance_clp: withdrawable,
+      },
       wallet: {
         balance_clp: Number(profile.wallet_balance_clp || 0),
         premium_plan: profile.premium_plan || 'free',
@@ -377,9 +440,10 @@ export const listMyPayoutRequests = async (req, res) => {
 
 export const requestPayout = async (req, res) => {
   const userId = req.user.id;
-  const amount = Number(req.body?.amount_clp);
+  const rawAmount = req.body?.amount_clp;
+  const amount = Number(rawAmount);
   if (!Number.isFinite(amount) || amount <= 0) {
-    return res.status(422).json({ message: 'Monto inválido' });
+    return res.status(400).json({ message: "El monto debe ser mayor a 0." });
   }
   try {
     const { rows: users } = await pool.query(
@@ -394,32 +458,49 @@ export const requestPayout = async (req, res) => {
     if (required.some((val) => !val || String(val).trim() === '')) {
       return res.status(422).json({ message: 'Completa todos tus datos antes de retirar' });
     }
-    if (profile.kyc_status !== 'approved') {
-      return res.status(409).json({ message: 'Tu KYC debe estar aprobado para retirar' });
+    if (profile.kyc_status !== "approved") {
+      return res.status(409).json({
+        message: "Debes tener KYC aprobado para solicitar retiros.",
+      });
     }
-    const { rows: releasedRows } = await pool.query(
-      `SELECT COALESCE(SUM(CASE WHEN status='RELEASED' THEN total_clp ELSE 0 END),0) AS released_total
-       FROM orders WHERE seller_id=$1`,
-      [userId]
-    );
-    const { rows: payoutRows } = await pool.query(
-      `SELECT COALESCE(SUM(CASE WHEN status IN ('pending','in_review','paid') THEN amount_clp ELSE 0 END),0) AS amount_out
-       FROM payout_requests WHERE user_id=$1`,
-      [userId]
-    );
-    const released = Number(releasedRows[0]?.released_total || 0);
-    const already = Number(payoutRows[0]?.amount_out || 0);
-    const available = Math.max(released - already, 0);
-    if (amount > available) {
-      return res.status(409).json({ message: 'No tienes saldo suficiente' });
+
+    const { walletBalance, lockedForPayout, withdrawable } = await getWalletAndLockedForUser(userId);
+
+    if (amount > withdrawable) {
+      return res.status(409).json({
+        message: "No tienes saldo suficiente para este retiro.",
+      });
     }
+
+    const {
+      bank_name,
+      bank_account_number,
+      bank_account_holder,
+      bank_rut,
+    } = profile;
+
     const { rows } = await pool.query(
       `INSERT INTO payout_requests (user_id, amount_clp, bank_account_holder, bank_rut, bank_name, bank_account_number, status)
        VALUES ($1,$2,$3,$4,$5,$6,'pending') RETURNING *`,
-      [userId, amount, profile.bank_account_holder, profile.bank_rut, profile.bank_name, profile.bank_account_number]
+      [userId, amount, bank_account_holder, bank_rut, bank_name, bank_account_number]
     );
-    await logAudit(userId, 'PAYOUT_REQUEST', 'payout_requests', rows[0].id, { amount });
-    return res.status(201).json(rows[0]);
+
+    logAudit("USER_PAYOUT_REQUEST_CREATED", {
+      user_id: userId,
+      amount_clp: amount,
+      payout_id: rows[0]?.id,
+    });
+
+    const balancesAfter = await getWalletAndLockedForUser(userId);
+
+    return res.status(201).json({
+      payout: rows[0],
+      balances: {
+        wallet_balance_clp: balancesAfter.walletBalance,
+        locked_for_payout_clp: balancesAfter.lockedForPayout,
+        withdrawable_balance_clp: balancesAfter.withdrawable,
+      },
+    });
   } catch (err) {
     console.error('Error creando retiro', err);
     return res.status(500).json({ message: 'No se pudo solicitar el retiro' });

@@ -10,6 +10,7 @@ import {
   adminRejectVerification,
   adminUpdateUser,
 } from "../services/api";
+import PlatformFinancePanel from "../components/admin/PlatformFinancePanel";
 
 const ROLE_OPTIONS = [
   { value: "", label: "Todos" },
@@ -40,6 +41,19 @@ export default function AdminPanel() {
   const { user, logout } = useAuth();
   const { addToast } = useToast();
 
+  const handleAuthError = (err) => {
+    const code = err?.response?.status;
+    if (code === 401 || code === 403) {
+      addToast("Sesión expirada o sin permisos. Vuelve a iniciar sesión.", "warning");
+      logout();
+      setTimeout(() => {
+        window.location.href = "/login";
+      }, 100);
+      return true;
+    }
+    return false;
+  };
+
   const [pending, setPending] = useState([]);
   const [users, setUsers] = useState([]);
   const [usersMeta, setUsersMeta] = useState({ page: 1, totalPages: 1, totalItems: 0 });
@@ -50,6 +64,7 @@ export default function AdminPanel() {
   const [showCreate, setShowCreate] = useState(false);
   const [createForm, setCreateForm] = useState(initialCreateForm);
   const [submittingCreate, setSubmittingCreate] = useState(false);
+  const [activeTab, setActiveTab] = useState("users");
 
   const canManage = useMemo(() => user && (user.role === "admin" || user.isSuperadmin), [user]);
 
@@ -217,8 +232,34 @@ export default function AdminPanel() {
         <p className="text-sm text-slate-500">Controla la verificacion KYC y gestiona roles, estados y accesos.</p>
       </header>
 
+      <div className="flex gap-2">
+        <button
+          type="button"
+          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            activeTab === "users" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
+          onClick={() => setActiveTab("users")}
+        >
+          Usuarios y verificaciones
+        </button>
+        <button
+          type="button"
+          className={`rounded-lg px-4 py-2 text-sm font-semibold ${
+            activeTab === "platform_finance"
+              ? "bg-slate-900 text-white"
+              : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+          }`}
+          onClick={() => setActiveTab("platform_finance")}
+        >
+          Finanzas de la plataforma
+        </button>
+      </div>
+
       {error && <div className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{error}</div>}
 
+      {activeTab === "platform_finance" && <PlatformFinancePanel />}
+
+      {activeTab === "users" && (
       <section className="bg-white border border-slate-200 rounded-2xl shadow-sm">
         <div className="border-b border-slate-100 px-6 py-4 flex items-center justify-between gap-4">
           <div>
@@ -370,7 +411,9 @@ export default function AdminPanel() {
           </div>
         </div>
       </section>
+      )}
 
+      {activeTab === "users" && (
       <section className="bg-white border border-slate-200 rounded-2xl shadow-sm">
         <div className="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
           <div>
@@ -407,16 +450,7 @@ export default function AdminPanel() {
           )}
         </div>
       </section>
+      )}
     </div>
   );
 }
-  const handleAuthError = (err) => {
-    const code = err?.response?.status;
-    if (code === 401 || code === 403) {
-      addToast("Sesión expirada o sin permisos. Vuelve a iniciar sesión.", "warning");
-      logout();
-      setTimeout(() => { window.location.href = "/login"; }, 100);
-      return true;
-    }
-    return false;
-  };
