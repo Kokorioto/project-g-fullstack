@@ -1,5 +1,11 @@
 import { pool } from "../config/db.js";
 import { logAudit } from "../utils/audit.js";
+import { notifyAuction, notifyUsers } from "../services/ws.js";
+import { notify } from "../services/notifications.js";
+import { insertSystemMessage } from "../services/orderMessages.js";
+// INICIO CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA
+import { computeOrderAmounts } from "../utils/pricing.js";
+// FIN CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA
 
 const parseAmount = (value, { min = 0, allowZero = false } = {}) => {
   const num = Number(value);
@@ -13,6 +19,7 @@ const mapAuctionRow = (row) =>
   row
     ? {
         ...row,
+        title: row.title || null,
         start_amount: row.start_amount != null ? Number(row.start_amount) : 0,
         increment: row.increment != null ? Number(row.increment) : 0,
         current_bid: row.current_bid != null ? Number(row.current_bid) : 0,
@@ -64,12 +71,15 @@ export async function getAuction(req, res, next) {
 export async function startAuction(req, res, next) {
   const hostId = req.user?.id;
   const {
+    title = null,
     start_amount,
     increment,
     duration_hours = 1,
     stream_mode = "screen",
     preview_image = null,
   } = req.body || {};
+  const normalizedTitle =
+    typeof title === "string" && title.trim() ? title.trim().slice(0, 120) : null;
   const parsedStart = parseAmount(start_amount, { allowZero: true, min: 0 });
   const parsedInc = parseAmount(increment, { min: 0, allowZero: false });
   const duration = Number(duration_hours);
@@ -102,42 +112,65 @@ export async function startAuction(req, res, next) {
     }
 
     const displayName = req.user?.nombre || req.user?.username || "Anfitrion";
-    let rows;
-    try {
-      ({ rows } = await pool.query(
-        `INSERT INTO auctions
-         (host_id, host_name, start_amount, increment, current_bid, status, stream_mode, ends_at, preview_image)
-         VALUES ($1,$2,$3,$4,$5,'LIVE',$6,$7,$8)
-         RETURNING *`,
-        [
+    const attempts = [
+      {
+        sql: `INSERT INTO auctions
+              (host_id, host_name, title, start_amount, increment, current_bid, status, stream_mode, ends_at, preview_image)
+              VALUES ($1,$2,$3,$4,$5,$6,'LIVE',$7,$8,$9)
+              RETURNING *`,
+        params: [
           hostId,
           displayName,
+          normalizedTitle,
           parsedStart,
           parsedInc,
           parsedStart,
           stream_mode,
           endsAt.toISOString(),
           preview_image,
-        ]
-      ));
-    } catch (err) {
-      // Si la columna preview_image no existe aún, reintentamos sin ese campo para no bloquear.
-      const isMissingColumn = err?.code === "42703";
-      if (!isMissingColumn) {
-        throw err;
+        ],
+      },
+      {
+        sql: `INSERT INTO auctions
+              (host_id, host_name, title, start_amount, increment, current_bid, status, stream_mode, ends_at)
+              VALUES ($1,$2,$3,$4,$5,$6,'LIVE',$7,$8)
+              RETURNING *`,
+        params: [
+          hostId,
+          displayName,
+          normalizedTitle,
+          parsedStart,
+          parsedInc,
+          parsedStart,
+          stream_mode,
+          endsAt.toISOString(),
+        ],
+      },
+      {
+        sql: `INSERT INTO auctions
+              (host_id, host_name, start_amount, increment, current_bid, status, stream_mode, ends_at)
+              VALUES ($1,$2,$3,$4,$5,'LIVE',$6,$7)
+              RETURNING *`,
+        params: [hostId, displayName, parsedStart, parsedInc, parsedStart, stream_mode, endsAt.toISOString()],
+      },
+    ];
+    let rows;
+    let lastError = null;
+    for (const attempt of attempts) {
+      try {
+        ({ rows } = await pool.query(attempt.sql, attempt.params));
+        if (rows) break;
+      } catch (err) {
+        lastError = err;
+        if (err?.code !== "42703") throw err;
       }
-      ({ rows } = await pool.query(
-        `INSERT INTO auctions
-         (host_id, host_name, start_amount, increment, current_bid, status, stream_mode, ends_at)
-         VALUES ($1,$2,$3,$4,$5,'LIVE',$6,$7)
-         RETURNING *`,
-        [hostId, displayName, parsedStart, parsedInc, parsedStart, stream_mode, endsAt.toISOString()]
-      ));
     }
+    if (!rows) throw lastError || new Error("No se pudo crear la subasta");
     const auction = mapAuctionRow(rows[0]);
     await logAudit(hostId, "AUCTION_START", "auction", auction.id, {
       start_amount: parsedStart,
       increment: parsedInc,
+      title: normalizedTitle || null,
     });
     await pool.query("COMMIT");
     return res.status(201).json({ auction });
@@ -213,6 +246,12 @@ export async function placeBid(req, res, next) {
 
     await logAudit(bidderId, "AUCTION_BID", "auction", auctionId, { amount });
     await pool.query("COMMIT");
+    notifyAuction(auctionId, {
+      type: "auction:bid",
+      auctionId,
+      bid: { ...bidRows[0], amount: Number(bidRows[0].amount), bidder_name },
+      current_bid: amount,
+    });
     return res.status(201).json({
       bid: { ...bidRows[0], amount: Number(bidRows[0].amount) },
       current_bid: amount,
@@ -223,33 +262,45 @@ export async function placeBid(req, res, next) {
   }
 }
 
+
+
+
 export async function closeAuction(req, res, next) {
   const auctionId = req.params?.id;
   const userId = req.user?.id;
   const isModerator =
     req.user?.role === "admin" || req.user?.role === "moderator" || req.user?.isSuperadmin;
 
+  // INICIO CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA
+  const client = await pool.connect();
+  let auction = null;
+  let winner = null;
+  let closedAuctionRow = null;
+  let createdOrder = null;
+  let systemMessage = null;
+  let holdAmount = null;
+
   try {
-    await pool.query("BEGIN");
-    const { rows } = await pool.query(
+    await client.query("BEGIN");
+    const { rows } = await client.query(
       `SELECT * FROM auctions WHERE id=$1 FOR UPDATE`,
       [auctionId]
     );
     if (rows.length === 0) {
-      await pool.query("ROLLBACK");
+      await client.query("ROLLBACK");
       return res.status(404).json({ message: "Subasta no encontrada" });
     }
-    const auction = rows[0];
+    auction = rows[0];
     if (!isModerator && String(auction.host_id) !== String(userId)) {
-      await pool.query("ROLLBACK");
+      await client.query("ROLLBACK");
       return res.status(403).json({ message: "No autorizado para cerrar esta subasta" });
     }
     if (auction.status === "CLOSED") {
-      await pool.query("ROLLBACK");
+      await client.query("ROLLBACK");
       return res.json(mapAuctionRow(auction));
     }
 
-    const { rows: topBid } = await pool.query(
+    const { rows: topBid } = await client.query(
       `SELECT id, bidder_id, bidder_name, amount
        FROM auction_bids
        WHERE auction_id=$1
@@ -257,9 +308,10 @@ export async function closeAuction(req, res, next) {
        LIMIT 1`,
       [auctionId]
     );
-    const winner = topBid[0] || null;
+    winner = topBid[0] || null;
+    const winnerAmount = winner ? Number(winner.amount) : null;
 
-    const { rows: updated } = await pool.query(
+    const { rows: updated } = await client.query(
       `UPDATE auctions
        SET status='CLOSED',
            ends_at = COALESCE(ends_at, now()),
@@ -269,41 +321,125 @@ export async function closeAuction(req, res, next) {
            updated_at = now()
        WHERE id=$1
        RETURNING *`,
-      [
-        auctionId,
-        winner?.id || null,
-        winner ? Number(winner.amount) : null,
-        winner?.bidder_name || null,
-      ]
+      [auctionId, winner?.id || null, winnerAmount, winner?.bidder_name || null]
     );
+    closedAuctionRow = updated[0];
 
-    // Acreditar al anfitrión si hubo puja ganadora
-    if (winner && winner.amount) {
-      await pool.query(
+    // Si hubo ganador, debitar saldo del ganador, crear listing y orden en flujo de compra/venta
+    if (winner && winnerAmount && winner.bidder_id) {
+      const totals = computeOrderAmounts(winnerAmount, 1);
+      holdAmount = totals.total;
+
+      // Validar y debitar saldo del ganador (fondos retenidos)
+      const { rows: balRows } = await client.query(
+        `SELECT wallet_balance_clp FROM users WHERE id=$1 FOR UPDATE`,
+        [winner.bidder_id]
+      );
+      const balance = balRows.length ? Number(balRows[0].wallet_balance_clp || 0) : 0;
+      if (balance < holdAmount) {
+        await client.query("ROLLBACK");
+        return res
+          .status(409)
+          .json({ message: "El ganador no tiene saldo suficiente para la subasta" });
+      }
+
+      const listingTitle = auction.title || `Subasta ${auctionId}`;
+      const listingDesc =
+        auction.title || winner?.bidder_name
+          ? `Subasta ganada por ${winner.bidder_name || "postor"}`
+          : "Subasta finalizada";
+      const { rows: listingRows } = await client.query(
+        `INSERT INTO listings (seller_id, title, description, price_clp, stock, is_active, status, auction_id)
+         VALUES ($1,$2,$3,$4,1,FALSE,'archived',$5)
+         RETURNING id`,
+        [auction.host_id, listingTitle, listingDesc.slice(0, 500), winnerAmount, auctionId]
+      );
+      const listingId = listingRows[0].id;
+
+      const { rows: orderRows } = await client.query(
+        `INSERT INTO orders(listing_id, buyer_id, seller_id, quantity, unit_price_clp, status, auction_id)
+         VALUES ($1,$2,$3,1,$4,'PAID_HELD',$5)
+         RETURNING *`,
+        [listingId, winner.bidder_id, auction.host_id, winnerAmount, auctionId]
+      );
+      createdOrder = orderRows[0];
+      const orderTotal = createdOrder?.total_clp != null ? Number(createdOrder.total_clp) : holdAmount;
+      holdAmount = Math.max(holdAmount, orderTotal);
+
+      if (balance < holdAmount) {
+        await client.query("ROLLBACK");
+        return res
+          .status(409)
+          .json({ message: "El ganador no tiene saldo suficiente para la subasta" });
+      }
+
+      await client.query(
         `UPDATE users
-         SET wallet_balance_clp = wallet_balance_clp + $1,
+         SET wallet_balance_clp = wallet_balance_clp - $1,
              updated_at = now()
          WHERE id=$2`,
-        [Number(winner.amount), auction.host_id]
+        [holdAmount, winner.bidder_id]
       );
-      await pool.query(
+      await client.query(
         `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
-         VALUES ($1,'AUCTION_WIN',$2,$3,$4)`,
-        [auction.host_id, Number(winner.amount), auctionId, `Subasta ${auctionId}`]
+         VALUES ($1,'AUCTION_HOLD',(-1 * $2::numeric),$3,$4)`,
+        [winner.bidder_id, holdAmount, createdOrder.id, `Retencion subasta ${auctionId}`]
+      );
+
+      systemMessage = await insertSystemMessage(
+        client,
+        createdOrder.id,
+        auction.host_id,
+        `Subasta finalizada. ${winner.bidder_name || "Comprador"} gano con ${winnerAmount} CLP.`
       );
     }
 
     await logAudit(userId, "AUCTION_CLOSE", "auction", auctionId, {
       winner: winner?.bidder_id || null,
-      amount: winner ? Number(winner.amount) : null,
+      amount: winnerAmount || null,
+      order_id: createdOrder?.id || null,
     });
-    await pool.query("COMMIT");
-    return res.json(mapAuctionRow(updated[0]));
+    await client.query("COMMIT");
   } catch (err) {
-    await pool.query("ROLLBACK");
+    try {
+      await client.query("ROLLBACK");
+    } catch {}
     return next(err);
+  } finally {
+    client.release();
   }
+
+  if (createdOrder && winner) {
+    try {
+      await notify(winner.bidder_id, "ORDER_CREATE", { order_id: createdOrder.id, source: "auction" });
+      await notify(auction.host_id, "ORDER_CREATE", { order_id: createdOrder.id, source: "auction" });
+      if (systemMessage) {
+        notifyUsers([winner.bidder_id, auction.host_id], {
+          type: "ORDER_MESSAGE",
+          order_id: createdOrder.id,
+          message: systemMessage,
+        });
+      }
+      notifyAuction(auctionId, {
+        type: "auction:order_created",
+        auctionId,
+        order_id: createdOrder.id,
+      });
+    } catch {}
+  }
+
+  notifyAuction(auctionId, {
+    type: "auction:closed",
+    auctionId,
+    winner: winner?.bidder_id || null,
+    winner_name: winner?.bidder_name || null,
+    amount: winner ? Number(winner.amount) : null,
+    status: "CLOSED",
+  });
+  return res.json(mapAuctionRow(closedAuctionRow || auction));
+  // FIN CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA
 }
+
 
 export async function updateAuctionPreview(req, res, next) {
   const auctionId = req.params?.id;

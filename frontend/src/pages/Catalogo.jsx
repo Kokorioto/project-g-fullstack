@@ -168,17 +168,17 @@ export default function Catalogo() {
         </div>
         <div className="space-y-1 p-4">
           <p className="text-xs font-semibold uppercase tracking-wide text-indigo-600">Subasta en vivo</p>
+          {auction.title && <p className="text-sm font-semibold text-slate-900 line-clamp-2">{auction.title}</p>}
           <h3 className="text-base font-semibold text-slate-900">
-            {(auction.host_name || auction.host || "Anfitrión")} • {formatCurrency.format(
-              Number(auction.current_bid ?? auction.currentBid ?? auction.start_amount ?? 0)
-            )}
+            {(auction.host_name || auction.host || "Anfitrion")} -{" "}
+            {formatCurrency.format(Number(auction.current_bid ?? auction.currentBid ?? auction.start_amount ?? 0))}
           </h3>
           <p className="text-xs text-slate-500">{formatTimeLeft(auction.ends_at || auction.endsAt)}</p>
           <p className="text-xs text-slate-500">
             Incremento: {formatCurrency.format(Number(auction.increment ?? 0))}
           </p>
         </div>
-      </Link>
+        </Link>
     );
   };
 

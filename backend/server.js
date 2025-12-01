@@ -372,6 +372,32 @@ app.use(errorHandler);
     } catch (e) {
       console.warn('Bootstrap order_reads falló:', e?.message || e);
     }
+    // auctions: columnas opcionales (title y preview)
+    try {
+      await pool.query(`
+        ALTER TABLE IF EXISTS auctions
+          ADD COLUMN IF NOT EXISTS title TEXT,
+          ADD COLUMN IF NOT EXISTS preview_image TEXT;
+      `);
+    } catch (e) {
+      console.warn('Bootstrap auctions fall?:', e?.message || e);
+    }
+
+    // INICIO CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA: asegurar columnas de enlace
+    try {
+      await pool.query(`
+        ALTER TABLE IF EXISTS orders
+          ADD COLUMN IF NOT EXISTS auction_id UUID REFERENCES auctions(id) ON DELETE SET NULL;
+        CREATE INDEX IF NOT EXISTS idx_orders_auction ON orders(auction_id);
+        ALTER TABLE IF EXISTS listings
+          ADD COLUMN IF NOT EXISTS auction_id UUID REFERENCES auctions(id) ON DELETE SET NULL;
+        CREATE INDEX IF NOT EXISTS idx_listings_auction ON listings(auction_id);
+      `);
+    } catch (e) {
+      console.warn('Bootstrap auction links fallo:', e?.message || e);
+    }
+    // FIN CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA
+
 
     await ensureOrderEnumValues();
     await ensurePaymentStatusValues();

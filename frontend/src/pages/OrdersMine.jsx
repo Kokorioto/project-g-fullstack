@@ -135,7 +135,17 @@ export default function OrdersMine() {
                     <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                       <span>Orden #{o.id}</span>
                       <Badge variant={statusTone(o.status)}>{statusLabel(o.status)}</Badge>
+                      {/* INICIO CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA */}
+                      {o.auction_id && <Badge variant="secondary">Subasta</Badge>}
+                      {/* FIN CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA */}
                     </div>
+                    {/* INICIO CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA */}
+                    {o.auction_id && (
+                      <p className="text-[11px] font-semibold uppercase tracking-wide text-indigo-600">
+                        Compra ganada en subasta
+                      </p>
+                    )}
+                    {/* FIN CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA */}
                     <p className="text-xs text-slate-500 line-clamp-2">{title}</p>
                     <p className="text-sm font-semibold text-slate-800">{fmt(amount)}</p>
                   </div>
