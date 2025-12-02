@@ -279,6 +279,8 @@ export async function closeAuction(req, res, next) {
   let createdOrder = null;
   let systemMessage = null;
   let holdAmount = null;
+  let totals = null;
+  let hasWinner = false;
 
   try {
     await client.query("BEGIN");
@@ -310,6 +312,8 @@ export async function closeAuction(req, res, next) {
     );
     winner = topBid[0] || null;
     const winnerAmount = winner ? Number(winner.amount) : null;
+    totals = winnerAmount ? computeOrderAmounts(winnerAmount, 1) : null;
+    hasWinner = Boolean(winner && winnerAmount && winner.bidder_id);
 
     const { rows: updated } = await client.query(
       `UPDATE auctions
@@ -326,8 +330,8 @@ export async function closeAuction(req, res, next) {
     closedAuctionRow = updated[0];
 
     // Si hubo ganador, debitar saldo del ganador, crear listing y orden en flujo de compra/venta
-    if (winner && winnerAmount && winner.bidder_id) {
-      const totals = computeOrderAmounts(winnerAmount, 1);
+    if (hasWinner) {
+      totals = totals || computeOrderAmounts(winnerAmount, 1);
       holdAmount = totals.total;
 
       // Validar y debitar saldo del ganador (fondos retenidos)
@@ -348,23 +352,71 @@ export async function closeAuction(req, res, next) {
         auction.title || winner?.bidder_name
           ? `Subasta ganada por ${winner.bidder_name || "postor"}`
           : "Subasta finalizada";
-      const { rows: listingRows } = await client.query(
-        `INSERT INTO listings (seller_id, title, description, price_clp, stock, is_active, status, auction_id)
-         VALUES ($1,$2,$3,$4,1,FALSE,'archived',$5)
-         RETURNING id`,
-        [auction.host_id, listingTitle, listingDesc.slice(0, 500), winnerAmount, auctionId]
-      );
-      const listingId = listingRows[0].id;
+      // Insertar listing reutilizando el modelo de cat�logo; si no existe thumbnail_url, cae al intento sin ella.
+      const listingAttempts = [
+        {
+          sql: `INSERT INTO listings (seller_id, title, description, price_clp, stock, is_active, status, auction_id, thumbnail_url)
+                 VALUES ($1,$2,$3,$4,1,FALSE,'archived',$5,$6)
+                 RETURNING id`,
+          params: [auction.host_id, listingTitle, listingDesc.slice(0, 500), winnerAmount, auctionId, auction.preview_image || null],
+        },
+        {
+          sql: `INSERT INTO listings (seller_id, title, description, price_clp, stock, is_active, status, auction_id)
+                 VALUES ($1,$2,$3,$4,1,FALSE,'archived',$5)
+                 RETURNING id`,
+          params: [auction.host_id, listingTitle, listingDesc.slice(0, 500), winnerAmount, auctionId],
+        },
+      ];
+      let listingId = null;
+      let lastErr = null;
+      for (const attempt of listingAttempts) {
+        try {
+          const { rows: listingRows } = await client.query(attempt.sql, attempt.params);
+          listingId = listingRows[0]?.id;
+          if (listingId) break;
+        } catch (err) {
+          lastErr = err;
+          if (err?.code !== "42703") throw err;
+        }
+      }
+      if (!listingId) throw lastErr || new Error("No se pudo crear listing de subasta");
 
-      const { rows: orderRows } = await client.query(
-        `INSERT INTO orders(listing_id, buyer_id, seller_id, quantity, unit_price_clp, status, auction_id)
-         VALUES ($1,$2,$3,1,$4,'PAID_HELD',$5)
-         RETURNING *`,
-        [listingId, winner.bidder_id, auction.host_id, winnerAmount, auctionId]
-      );
-      createdOrder = orderRows[0];
-      const orderTotal = createdOrder?.total_clp != null ? Number(createdOrder.total_clp) : holdAmount;
-      holdAmount = Math.max(holdAmount, orderTotal);
+      // Ajustar fee_pct para reflejar comisi�n+IVA (5% + 19% IVA sobre comisi�n ~= 5.95%)
+      const feePct = 5.95;
+      const orderAttempts = [
+        {
+          sql: `INSERT INTO orders(listing_id, buyer_id, seller_id, quantity, unit_price_clp, status, auction_id, fee_pct)
+                VALUES ($1,$2,$3,1,$4,'PAID_HELD',$5,$6)
+                RETURNING *`,
+          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, auctionId, feePct],
+        },
+        {
+          // Fallback si la columna auction_id no existe en la BD
+          sql: `INSERT INTO orders(listing_id, buyer_id, seller_id, quantity, unit_price_clp, status, fee_pct)
+                VALUES ($1,$2,$3,1,$4,'PAID_HELD',$5)
+                RETURNING *`,
+          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, feePct],
+        },
+      ];
+      let orderRow = null;
+      let orderErr = null;
+      for (const attempt of orderAttempts) {
+        try {
+          const { rows: orderRows } = await client.query(attempt.sql, attempt.params);
+          if (orderRows?.[0]) {
+            orderRow = orderRows[0];
+            break;
+          }
+        } catch (err) {
+          orderErr = err;
+          if (err?.code !== "42703") throw err;
+        }
+      }
+      if (!orderRow) throw orderErr || new Error("No se pudo crear la orden de subasta");
+
+      createdOrder = orderRow;
+      const orderTotal = createdOrder?.total_clp != null ? Number(createdOrder.total_clp) : totals.total;
+      holdAmount = Math.max(holdAmount || 0, orderTotal || 0);
 
       if (balance < holdAmount) {
         await client.query("ROLLBACK");
@@ -404,7 +456,10 @@ export async function closeAuction(req, res, next) {
     try {
       await client.query("ROLLBACK");
     } catch {}
-    return next(err);
+    // Devuelve 409 o 400 seg�n corresponda para evitar 500 gen��rico
+    if (err?.status) return res.status(err.status).json({ message: err.message || "No se pudo cerrar la subasta" });
+    console.error("closeAuction_error", err?.message || err);
+    return res.status(500).json({ message: "No se pudo cerrar la subasta" });
   } finally {
     client.release();
   }
@@ -436,7 +491,10 @@ export async function closeAuction(req, res, next) {
     amount: winner ? Number(winner.amount) : null,
     status: "CLOSED",
   });
-  return res.json(mapAuctionRow(closedAuctionRow || auction));
+  // Responder con el estado final + orden si se gener��
+  const response = { auction: mapAuctionRow(closedAuctionRow || auction) };
+  if (createdOrder) response.order = createdOrder;
+  return res.json(response);
   // FIN CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA
 }
 

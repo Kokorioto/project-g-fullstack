@@ -187,6 +187,9 @@ export default function Subasta() {
   const { addToast } = useToast();
   const navigate = useNavigate();
   const videoRef = useRef(null);
+  const latestAuctionRef = useRef(null);
+  const latestIsHostRef = useRef(false);
+  const reconnectTimerRef = useRef(null);
 
   const [setup, setSetup] = useState(defaultSetup);
   const [auction, setAuction] = useState(null);
@@ -210,16 +213,24 @@ export default function Subasta() {
   const [confirmingBid, setConfirmingBid] = useState(null);
   const [chatReportOpenId, setChatReportOpenId] = useState(null);
   const [streamReportOpen, setStreamReportOpen] = useState(false);
+  const chatIdsRef = useRef(new Set());
 
   const wsRef = useRef(null);
   const peersRef = useRef(new Map());
 
   const persistedStream = useMemo(() => readStreamState(), []);
 
-  const viewerName = user?.nombre || user?.username || user?.email || "Invitado";
-  const viewerId = user?.id || viewerName;
-  const requireLogin = !user;
-  const isHost = !!auction && auction.hostId === viewerId;
+  const viewerId = useMemo(() => (user?.id ? String(user.id) : null), [user?.id]);
+  const viewerName = useMemo(
+    () =>
+      user?.nombre ||
+      user?.username ||
+      user?.email ||
+      (user ? `Usuario-${String(user.id).slice(0, 6)}` : "Invitado"),
+    [user?.nombre, user?.username, user?.email, user?.id]
+  );
+  const requireLogin = useMemo(() => !user || !token, [user, token]);
+  const isHost = useMemo(() => !!auction && viewerId && auction.hostId === viewerId, [auction, viewerId]);
   const isPro = (user?.premium_plan || user?.premiumPlan || "free") === "pro";
   const canHost = isPro && !requireLogin;
 
@@ -228,7 +239,8 @@ export default function Subasta() {
     try {
       const url = new URL(base);
       url.pathname = "/ws";
-      url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
+      const isLocal = url.hostname === "localhost" || url.hostname === "127.0.0.1";
+      url.protocol = url.protocol === "https:" && !isLocal ? "wss:" : "ws:";
       if (token) url.searchParams.set("token", token);
       return url.toString();
     } catch {
@@ -296,103 +308,169 @@ export default function Subasta() {
   useEffect(() => {
     loadLiveAuction();
   }, []);
+
+  useEffect(() => {
+    latestAuctionRef.current = auction;
+    latestIsHostRef.current = isHost;
+    // refrescar set de IDs del chat cuando cambia la sala
+    if (auction?.id) {
+      chatIdsRef.current = new Set((chatMessages || []).map((m) => m.id));
+    }
+  }, [auction, isHost]);
   useEffect(() => {
     if (!token) return;
-    const url = buildWsUrl();
-    if (!url) return;
-    const ws = new WebSocket(url);
-    wsRef.current = ws;
-    ws.onopen = () => setWsReady(true);
-    ws.onclose = () => setWsReady(false);
-    ws.onerror = () => setWsReady(false);
-    ws.onmessage = (event) => {
-      let msg = null;
+    let stopped = false;
+
+    const connect = () => {
+      if (stopped) return;
+      const url = buildWsUrl();
+      if (!url) return;
       try {
-        msg = JSON.parse(event.data);
-      } catch {
-        return;
-      }
-      const { type } = msg || {};
-      if (!type) return;
-      switch (type) {
-        case "auction:viewer_joined":
-          if (isHost && auction?.id && msg.viewerId) {
-            createPeerForViewer(msg.viewerId);
+        const ws = new WebSocket(url);
+        wsRef.current = ws;
+        ws.onopen = () => {
+          setWsReady(true);
+          const current = latestAuctionRef.current;
+          if (current?.id) {
+            sendWs({ type: "auction:join", auctionId: current.id, role: latestIsHostRef.current ? "host" : "viewer" });
           }
-          break;
-        case "auction:chat":
-          if (msg.auctionId && auction?.id && msg.auctionId !== auction.id) break;
-          setChatMessages((prev) => [
-            ...prev,
-            {
-              id: msg.id || msg.clientId || Date.now(),
-              author: msg.author || msg.user || "Participante",
-              message: msg.message || msg.body || "",
-              userId: msg.userId || msg.senderId || null,
-              timestamp: msg.timestamp ? new Date(msg.timestamp) : new Date(),
-            },
-          ]);
-          break;
-        case "auction:chat_history":
-          if (Array.isArray(msg.messages)) {
-            const history = msg.messages
-              .map((m) => ({
-                id: m.id || m.clientId || Date.now(),
-                author: m.author || m.user || "Participante",
-                message: m.message || m.body || "",
-                userId: m.userId || m.senderId || null,
-                timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
-              }))
-              .filter((m) => m.message);
-            if (history.length) setChatMessages(history);
+        };
+        ws.onerror = () => {
+          setWsReady(false);
+        };
+        ws.onclose = () => {
+          setWsReady(false);
+          if (stopped) return;
+          if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+          reconnectTimerRef.current = setTimeout(connect, 1000);
+        };
+        ws.onmessage = (event) => {
+          let msg = null;
+          try {
+            msg = JSON.parse(event.data);
+          } catch {
+            return;
           }
-          break;
-        case "auction:bid":
-          if (msg.auctionId && auction?.id && msg.auctionId !== auction.id) break;
-          setAuction((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  currentBid: Number(msg.current_bid ?? msg.amount ?? prev.currentBid ?? 0),
-                  bids: [
-                    {
-                      id: msg.id || msg.bid_id || Date.now(),
-                      bidder: msg.bidder_name || msg.bidder || msg.user || "Participante",
-                      bidderId: msg.bidder_id || msg.userId || null,
-                      amount: Number(msg.current_bid ?? msg.amount ?? prev.currentBid ?? 0),
-                      timestamp: msg.timestamp ? new Date(msg.timestamp) : new Date(),
-                    },
-                    ...(prev.bids || []),
-                  ].slice(0, 20),
+          const currentAuction = latestAuctionRef.current;
+          const hostFlag = latestIsHostRef.current;
+          const { type } = msg || {};
+          if (!type) return;
+          switch (type) {
+            case "auction:viewer_joined":
+              if (hostFlag && currentAuction?.id && msg.viewerId) {
+                createPeerForViewer(msg.viewerId);
+              }
+              break;
+            case "auction:chat": {
+              if (msg.auctionId && currentAuction?.id && msg.auctionId !== currentAuction.id) break;
+              const chatId = msg.id || msg.clientId || msg.message_id || Date.now();
+              if (chatIdsRef.current.has(chatId)) break;
+              chatIdsRef.current.add(chatId);
+              setChatMessages((prev) => [
+                ...prev,
+                {
+                  id: chatId,
+                  author: msg.author || msg.user || "Participante",
+                  message: msg.message || msg.body || "",
+                  userId: msg.userId || msg.senderId || null,
+                  timestamp: msg.timestamp ? new Date(msg.timestamp) : new Date(),
+                },
+              ]);
+              break;
+            }
+            case "auction:chat_history":
+              if (Array.isArray(msg.messages)) {
+                const history = msg.messages
+                  .map((m) => ({
+                    id: m.id || m.clientId || m.message_id || Date.now(),
+                    author: m.author || m.user || "Participante",
+                    message: m.message || m.body || "",
+                    userId: m.userId || m.senderId || null,
+                    timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
+                  }))
+                  .filter((m) => m.message);
+                if (history.length) {
+                  const ids = new Set(history.map((m) => m.id));
+                  chatIdsRef.current = ids;
+                  setChatMessages(history);
                 }
-              : prev
-          );
-          break;
-        case "auction:offer":
-          if (!isHost && msg.sdp) {
-            handleOfferFromHost(msg);
+              }
+              break;
+            case "auction:bid": {
+              if (msg.auctionId && currentAuction?.id && msg.auctionId !== currentAuction.id) break;
+              const bidPayload = msg.bid || {};
+              const amount = Number(
+                msg.current_bid ??
+                  msg.amount ??
+                  bidPayload.amount ??
+                  currentAuction?.currentBid ??
+                  0
+              );
+              setAuction((prev) =>
+                prev
+                  ? {
+                      ...prev,
+                      currentBid: amount,
+                      bids: [
+                        {
+                          id: msg.id || msg.bid_id || bidPayload.id || Date.now(),
+                          bidder:
+                            bidPayload.bidder_name ||
+                            msg.bidder_name ||
+                            bidPayload.bidder ||
+                            msg.bidder ||
+                            bidPayload.user ||
+                            msg.user ||
+                            "Participante",
+                          bidderId: bidPayload.bidder_id || msg.bidder_id || msg.userId || null,
+                          amount,
+                          timestamp: msg.timestamp ? new Date(msg.timestamp) : new Date(),
+                        },
+                        ...(prev.bids || []),
+                      ].slice(0, 20),
+                    }
+                  : prev
+              );
+              break;
+            }
+            case "auction:offer":
+              if (!hostFlag && msg.sdp) {
+                handleOfferFromHost(msg);
+              }
+              break;
+            case "auction:answer":
+              if (hostFlag && msg.sdp && msg.from) {
+                const pcAns = peersRef.current.get(String(msg.from));
+                if (pcAns) pcAns.setRemoteDescription(new RTCSessionDescription(msg.sdp)).catch(() => {});
+              }
+              break;
+            case "auction:ice":
+              handleRemoteIce(msg);
+              break;
+            default:
+              break;
           }
-          break;
-        case "auction:answer":
-          if (isHost && msg.sdp && msg.from) {
-            const pcAns = peersRef.current.get(String(msg.from));
-            if (pcAns) pcAns.setRemoteDescription(new RTCSessionDescription(msg.sdp)).catch(() => {});
-          }
-          break;
-        case "auction:ice":
-          handleRemoteIce(msg);
-          break;
-        default:
-          break;
+        };
+      } catch {
+        if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+        reconnectTimerRef.current = setTimeout(connect, 1000);
       }
     };
+
+    connect();
+
     return () => {
-      setWsReady(false);
-      ws.close();
+      stopped = true;
+      if (reconnectTimerRef.current) clearTimeout(reconnectTimerRef.current);
+      if (wsRef.current) {
+        try {
+          wsRef.current.close();
+        } catch {}
+      }
       peersRef.current.forEach((pc) => pc.close());
       peersRef.current.clear();
     };
-  }, [token, isHost, auction?.id]);
+  }, [token]);
 
   useEffect(() => {
     if (!auction?.id) return;
@@ -400,8 +478,10 @@ export default function Subasta() {
     setPreviewImage(auction.previewImage || storedPreview || null);
     const localHistory = loadChatHistory(auction.id);
     if (localHistory && localHistory.length) {
+      chatIdsRef.current = new Set(localHistory.map((m) => m.id));
       setChatMessages(localHistory);
     } else {
+      chatIdsRef.current = new Set(initialChat.map((m) => m.id));
       setChatMessages(initialChat);
     }
   }, [auction?.id, auction?.previewImage]);
@@ -1038,24 +1118,26 @@ export default function Subasta() {
                   e.preventDefault();
                   if (!chatInput.trim()) return;
                   const msg = {
-                    id: Date.now(),
+                    id: crypto.randomUUID ? crypto.randomUUID() : `local-${Date.now()}`,
                     author: viewerName,
                     message: chatInput.trim(),
                     userId: viewerId,
                     timestamp: new Date(),
                   };
                   if (auction?.id) {
-      sendWs({
-        type: "auction:chat",
-        auctionId: auction.id,
-        message: msg.message,
-        author: msg.author,
-        userId: msg.userId,
-      });
-    }
-    setChatMessages((prev) => [...prev, msg]);
-    setChatInput("");
-  }}
+                    sendWs({
+                      type: "auction:chat",
+                      auctionId: auction.id,
+                      message: msg.message,
+                      author: msg.author,
+                      userId: msg.userId,
+                      id: msg.id,
+                    });
+                  }
+                  chatIdsRef.current.add(msg.id);
+                  setChatMessages((prev) => [...prev, msg]);
+                  setChatInput("");
+                }}
               >
                 <input
                   type="text"
