@@ -27,6 +27,7 @@ import Subasta from './pages/Subasta.jsx';
 import Planes from './pages/Planes.jsx';
 import RecargarSaldo from './pages/RecargarSaldo.jsx';
 import MainLayout from './components/layout/MainLayout';
+import Home from './pages/Home.jsx';
 
 export default function App() {
   const { user } = useAuth();
@@ -37,7 +38,8 @@ export default function App() {
       <Navbar />
       <MainLayout>
         <Routes>
-          <Route path="/" element={<Catalogo />} />
+          <Route path="/" element={<Home />} />
+          <Route path="/catalogo" element={<Catalogo />} />
           <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
           <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
           <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/login" />} />

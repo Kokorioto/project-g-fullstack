@@ -20,7 +20,8 @@ const balanceFormatter = new Intl.NumberFormat("es-CL", {
 });
 
 const publicLinks = [
-  { to: "/", label: "Catálogo", exact: true },
+  { to: "/", label: "Inicio", exact: true },
+  { to: "/catalogo", label: "Catalogo" },
   { to: "/subasta", label: "Subasta" },
   { to: "/planes", label: "Planes" },
   { to: "/soporte", label: "Soporte" },

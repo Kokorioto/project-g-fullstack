@@ -26,10 +26,10 @@ const formatUserPayload = (user) => ({
 
 // Registrar nuevo usuario
 export const registerUser = async (req, res) => {
-  const { nombre, email, password } = req.body;
+  const { nombre, email, password, passwordConfirmation, acceptedTerms } = req.body;
   const normalizedEmail = (email || "").trim().toLowerCase();
 
-  if (!nombre || !normalizedEmail || !password) {
+  if (!nombre || !normalizedEmail || !password || passwordConfirmation === undefined) {
     return res.status(400).json({ message: "Faltan campos obligatorios" });
   }
 
@@ -40,6 +40,19 @@ export const registerUser = async (req, res) => {
       message: "La contraseña no cumple la política mínima (>=10, letras, números y símbolo)",
     });
   }
+
+  // INICIO CAMBIO CONFIRMAR CONTRASENA
+  if (password !== passwordConfirmation) {
+    return res.status(400).json({ message: "Las contrasenas no coinciden" });
+  }
+  // FIN CAMBIO CONFIRMAR CONTRASENA
+
+  // INICIO CAMBIO TERMINOS Y CONDICIONES
+  const termsAccepted = acceptedTerms === true || acceptedTerms === "true";
+  if (!termsAccepted) {
+    return res.status(400).json({ message: "Debes aceptar los terminos y condiciones" });
+  }
+  // FIN CAMBIO TERMINOS Y CONDICIONES
 
   try {
     const existing = await pool.query("SELECT 1 FROM users WHERE email = $1", [normalizedEmail]);

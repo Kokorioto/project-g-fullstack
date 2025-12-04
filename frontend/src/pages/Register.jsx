@@ -11,13 +11,37 @@ export default function Register() {
   const [nombre, setNombre] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  // INICIO CAMBIO CONFIRMAR CONTRASENA
+  const [passwordConfirmation, setPasswordConfirmation] = useState("");
+  // FIN CAMBIO CONFIRMAR CONTRASENA
+  // INICIO CAMBIO TERMINOS Y CONDICIONES
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  // FIN CAMBIO TERMINOS Y CONDICIONES
   const [error, setError] = useState("");
 
   const handleSubmit = async (event) => {
     event.preventDefault();
     setError("");
 
-    const result = await register({ nombre, email, password });
+    // INICIO CAMBIO CONFIRMAR CONTRASENA
+    const strongPwd = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{10,}$/;
+    if (!strongPwd.test(password)) {
+      setError("La contrasena debe tener al menos 10 caracteres, letras, numeros y un simbolo");
+      return;
+    }
+    if (password !== passwordConfirmation) {
+      setError("Las contrasenas no coinciden");
+      return;
+    }
+    // FIN CAMBIO CONFIRMAR CONTRASENA
+    // INICIO CAMBIO TERMINOS Y CONDICIONES
+    if (!acceptedTerms) {
+      setError("Debes aceptar los terminos y condiciones");
+      return;
+    }
+    // FIN CAMBIO TERMINOS Y CONDICIONES
+
+    const result = await register({ nombre, email, password, passwordConfirmation, acceptedTerms });
     if (!result.success) {
       setError(result.message || "No se pudo crear tu cuenta");
       return;
@@ -67,13 +91,42 @@ export default function Register() {
               type="password"
               value={password}
               required
-              minLength={6}
-              placeholder="••••••"
+              minLength={10}
+              placeholder="********"
               onChange={(e) => setPassword(e.target.value)}
               className="peer w-full mt-1 p-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 invalid:border-red-500"
             />
-            <p className="invisible peer-invalid:visible text-sm text-red-600 mt-1">Debe tener al menos 6 caracteres</p>
+            <p className="invisible peer-invalid:visible text-sm text-red-600 mt-1">Debe tener al menos 10 caracteres, letras, numeros y un simbolo</p>
           </div>
+          {/* INICIO CAMBIO CONFIRMAR CONTRASENA */}
+          <div>
+            <label htmlFor="passwordConfirmation" className="block text-sm font-medium text-slate-700">Confirmar contrasena</label>
+            <input
+              id="passwordConfirmation"
+              type="password"
+              value={passwordConfirmation}
+              required
+              minLength={10}
+              placeholder="********"
+              onChange={(e) => setPasswordConfirmation(e.target.value)}
+              className="peer w-full mt-1 p-3 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-blue-500 invalid:border-red-500"
+            />
+            <p className="invisible peer-invalid:visible text-sm text-red-600 mt-1">Repite la contrasena exactamente igual</p>
+          </div>
+          {/* FIN CAMBIO CONFIRMAR CONTRASENA */}
+          {/* INICIO CAMBIO TERMINOS Y CONDICIONES */}
+          <div className="flex items-center gap-2">
+            <input
+              id="acceptedTerms"
+              type="checkbox"
+              checked={acceptedTerms}
+              required
+              onChange={(e) => setAcceptedTerms(e.target.checked)}
+              className="rounded border-slate-300"
+            />
+            <label htmlFor="acceptedTerms" className="text-sm text-slate-700">Acepto los terminos y condiciones</label>
+          </div>
+          {/* FIN CAMBIO TERMINOS Y CONDICIONES */}
           <button
             type="submit"
             disabled={isAuthenticating}
