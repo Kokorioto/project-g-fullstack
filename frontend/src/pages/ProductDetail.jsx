@@ -16,6 +16,7 @@ import { navigateToWebpay } from "../utils/payments";
 import Button from "../components/ui/Button";
 import Card, { CardBody, CardTitle } from "../components/ui/Card";
 import Badge from "../components/ui/Badge";
+import PriceBreakdownPreview from "../components/PriceBreakdownPreview";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -225,6 +226,7 @@ export default function ProductDetail() {
       : null;
   const vendorRatingLabel =
     vendorRatingValue !== null && Number.isFinite(vendorRatingValue) ? vendorRatingValue.toFixed(1) : null;
+  const unitPrice = Number(product.price || 0);
 
   let imageUrl = product.imageUrl || "";
   try {
@@ -265,12 +267,13 @@ export default function ProductDetail() {
             <div className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
               <p className="text-sm text-slate-500">Precio</p>
               <p className="text-3xl font-bold text-indigo-600">
-                {Number(product.price || 0).toLocaleString("es-CL", {
+                {unitPrice.toLocaleString("es-CL", {
                   style: "currency",
                   currency: "CLP",
                   minimumFractionDigits: 0,
                 })}
               </p>
+              <PriceBreakdownPreview priceBase={unitPrice} className="mt-1" />
               <div className="space-y-1">
                 <label className="text-sm font-medium text-slate-700">Cantidad</label>
                 <input

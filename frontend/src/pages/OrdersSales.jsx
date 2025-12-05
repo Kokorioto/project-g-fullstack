@@ -116,14 +116,21 @@ export default function OrdersSales() {
 
       <div className="space-y-3">
         {items.map((o) => {
-          const amount = o.total_clp ?? o.unit_price_clp ?? 0;
+          // Mostrar lo que recibe el vendedor; fallback legacy si falta seller_amount.
+          const amount = o.seller_amount ?? o.price_base ?? (o.unit_price_clp != null && o.quantity != null ? Number(o.unit_price_clp) * Number(o.quantity || 1) : 0);
           const title = o.listing_title || "Publicación";
-          const image = resolveImage(o.listing_image_url);
+          let imageUrl = o.listing_image_url || o.image_url || "";
+          if (imageUrl && imageUrl.startsWith("/uploads")) {
+            imageUrl = `${API_ORIGIN}${imageUrl}`;
+          }
+          if (!imageUrl) {
+            imageUrl = resolveImage(null);
+          }
           return (
             <Card key={o.id}>
               <CardBody className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="flex items-center gap-3">
-                  <img src={image} alt={title} className="h-16 w-16 rounded border object-cover" />
+                  <img src={imageUrl} alt={title} className="h-16 w-16 rounded border object-cover" />
                   <div className="space-y-1">
                     <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
                       <span>Orden #{o.id}</span>

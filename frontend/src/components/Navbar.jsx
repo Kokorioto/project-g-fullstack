@@ -49,8 +49,11 @@ const MenuSection = ({ title, links, onNavigate }) => {
 };
 
 export default function Navbar() {
-  const { user, logout } = useAuth();
+  const { user, logout, refreshCurrentUser } = useAuth();
+  const { cartItems } = useShop();
+  const [openCart, setOpenCart] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  const [refreshingUser, setRefreshingUser] = useState(false);
   const menuRef = useRef(null);
   const isAdmin = user && (user.role === "admin" || user.isSuperadmin);
   const canModerate = user && (user.role === "admin" || user.role === "moderator" || user.isSuperadmin);
@@ -97,6 +100,17 @@ export default function Navbar() {
 
   const initials =
     (user?.nombre?.trim() || user?.username?.trim() || user?.email?.trim() || "").charAt(0).toUpperCase() || "G";
+
+  const handleRefreshBalance = async () => {
+    setRefreshingUser(true);
+    try {
+      await refreshCurrentUser();
+    } catch (err) {
+      console.warn("No se pudo actualizar el usuario", err);
+    } finally {
+      setRefreshingUser(false);
+    }
+  };
 
   const activityLinks = [
     { to: "/dashboard", label: "Resumen general" },
@@ -181,9 +195,41 @@ export default function Navbar() {
                     <div className="border-b border-slate-100 px-4 py-3 space-y-1">
                       <p className="text-sm font-semibold">{user.nombre || user.username || user.email}</p>
                       <p className="text-xs text-slate-500">Rol: {user.role}</p>
-                      <div className="flex items-center justify-between text-xs text-slate-600">
-                        <span className="font-semibold">Saldo CLP</span>
-                        <span className="font-semibold text-slate-900">{userBalanceLabel}</span>
+                      <div className="text-xs text-slate-600">
+                        <p className="font-semibold text-slate-500">Saldo CLP</p>
+                        <p className="flex items-center justify-between text-sm font-semibold text-slate-900">
+                          <span>{userBalanceLabel}</span>
+                          <button
+                            type="button"
+                            onClick={handleRefreshBalance}
+                            disabled={refreshingUser}
+                            aria-label="Actualizar saldo"
+                            className="ml-2 inline-flex items-center rounded-full p-1 text-slate-400 hover:text-slate-600 disabled:opacity-50"
+                          >
+                            <svg
+                              viewBox="0 0 24 24"
+                              xmlns="http://www.w3.org/2000/svg"
+                              className={`h-4 w-4 ${refreshingUser ? "animate-spin" : ""}`}
+                            >
+                              <path
+                                d="M4 4v6h6M20 20v-6h-6"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                              <path
+                                d="M5 13a7 7 0 0 0 11 5m3-7a7 7 0 0 0-11-5"
+                                fill="none"
+                                stroke="currentColor"
+                                strokeWidth="2"
+                                strokeLinecap="round"
+                                strokeLinejoin="round"
+                              />
+                            </svg>
+                          </button>
+                        </p>
                       </div>
                       <Link
                         to="/recargar"

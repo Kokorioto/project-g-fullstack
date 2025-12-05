@@ -88,7 +88,8 @@ export function AuthProvider({ children }) {
     }
   }, [addToast]);
 
-  const refreshUser = useCallback(async () => {
+  // Refresca los datos del usuario autenticado (incluye saldo y KYC) sin cerrar sesión
+  const refreshCurrentUser = useCallback(async () => {
     if (!token) return null;
     try {
       const { data } = await getMe();
@@ -117,10 +118,10 @@ export function AuthProvider({ children }) {
       login,
       logout,
       register,
-      refreshUser,
+      refreshCurrentUser,
       setUser,
     }),
-    [user, token, isAuthenticating, login, logout, register, refreshUser]
+    [user, token, isAuthenticating, login, logout, register, refreshCurrentUser]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -4,11 +4,12 @@ import { canTransition } from "../services/orderState.js";
 import { finalizeIdempotency } from "../middleware/idempotency.js";
 import { notify } from "../services/notifications.js";
 import { notifyUsers } from "../services/ws.js";
-import { computeOrderAmounts } from "../utils/pricing.js";
+import { computeOrderAmounts, withFeeBreakdown } from "../utils/pricing.js";
 import {
   createWebpayTransaction,
   commitWebpayTransaction,
 } from "../services/webpayPlus.js";
+import { creditPlatform } from "../services/platformWalletService.js";
 
 const FRONTEND_BASE_URL =
   process.env.FRONTEND_BASE_URL || "http://localhost:5173";
@@ -66,7 +67,7 @@ async function persistPaymentStatus({
     }
     const orderId = payment.rows[0].order_id;
     const order = await client.query(
-      "SELECT buyer_id, seller_id, status FROM orders WHERE id=$1 FOR UPDATE",
+      "SELECT * FROM orders WHERE id=$1 FOR UPDATE",
       [orderId]
     );
     if (order.rowCount === 0) {
@@ -92,6 +93,31 @@ async function persistPaymentStatus({
         [orderId, orderStatus]
       );
     }
+    const isSuccessfulPayment = paymentStatus === "COMMITTED" && orderStatus === "PAID_HELD";
+    const wasPending = currentOrder.status !== "PAID_HELD";
+
+    if (isSuccessfulPayment && wasPending) {
+      const fee =
+        withFeeBreakdown(currentOrder) ||
+        computeOrderAmounts(
+          currentOrder.unit_price_clp || currentOrder.listing_price_clp || 0,
+          currentOrder.quantity || 1
+        );
+      const buyerTotal = Math.max(
+        0,
+        Math.round(fee?.buyer_total ?? fee?.total ?? currentOrder.buyer_total ?? 0)
+      );
+      if (buyerTotal > 0) {
+        await creditPlatform({
+          client,
+          amount: buyerTotal,
+          type: "PLATFORM_ORDER_CHARGE",
+          reference: `order:${orderId}`,
+          note: "Fondos retenidos por pago de orden",
+        });
+      }
+    }
+
     await client.query("COMMIT");
     return {
       orderId,
@@ -170,17 +196,42 @@ export async function webpayInit(req, res, next) {
       throw e;
     }
 
-    const totals = computeOrderAmounts(o.unit_price_clp || o.listing_price_clp || 0, o.quantity || 1);
-    const amount = Math.max(0, Math.round(o.total_clp || totals.total));
+    const fee =
+      withFeeBreakdown(o) ||
+      computeOrderAmounts(o.unit_price_clp || o.listing_price_clp || 0, o.quantity || 1);
+    const buyerTotal = Math.max(0, Math.round(fee?.buyer_total ?? fee?.total ?? 0));
 
     await pool.query(
       `INSERT INTO payments(order_id, status, provider, amount_clp)
        VALUES ($1,'INIT','WEBPAY_PLUS',$2)
        ON CONFLICT (order_id) DO NOTHING`,
-      [order_id, amount]
+      [order_id, buyerTotal]
     );
-    if (!o.total_clp || Number(o.total_clp) !== amount) {
-      await pool.query("UPDATE orders SET total_clp=$2 WHERE id=$1", [order_id, amount]);
+    const needsAmountsUpdate =
+      o.price_base == null ||
+      o.commission_fee == null ||
+      o.commission_vat == null ||
+      o.buyer_total == null ||
+      o.seller_amount == null ||
+      Number(o.buyer_total) !== buyerTotal;
+    if (needsAmountsUpdate) {
+      await pool.query(
+        `UPDATE orders
+         SET price_base=$2,
+             commission_fee=$3,
+             commission_vat=$4,
+             buyer_total=$5,
+             seller_amount=$6
+         WHERE id=$1`,
+        [
+          order_id,
+          fee?.price_base ?? null,
+          fee?.commission_fee ?? null,
+          fee?.commission_vat ?? null,
+          buyerTotal,
+          fee?.seller_amount ?? fee?.price_base ?? null,
+        ]
+      );
     }
 
     const buyOrder = buildBuyOrder(order_id);
@@ -189,13 +240,13 @@ export async function webpayInit(req, res, next) {
     const tx = await createWebpayTransaction(
       buyOrder,
       sessionId,
-      amount,
+      buyerTotal,
       returnUrl
     );
 
     await pool.query(
       "UPDATE payments SET provider_tx_id=$1, amount_clp=$2 WHERE order_id=$3",
-      [tx.token, amount, order_id]
+      [tx.token, buyerTotal, order_id]
     );
     await pool.query(
       "UPDATE orders SET status='PAYMENT_PENDING', updated_at=now() WHERE id=$1",

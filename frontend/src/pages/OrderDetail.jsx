@@ -135,26 +135,30 @@ export default function OrderDetail() {
   const [disputeModal, setDisputeModal] = useState({ open: false, reason: "", busy: false, error: null });
   const [msgLoading, setMsgLoading] = useState(true);
   const [msgError, setMsgError] = useState("");
+  const [refreshBusy, setRefreshBusy] = useState(false);
   const msgListRef = useRef(null);
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, refreshCurrentUser } = useAuth();
   const { addToast } = useToast();
 
+  const dispute = order?.dispute || order?.active_dispute || null;
   const disputeModerator =
-    order?.dispute?.moderator ||
-    (order?.dispute?.moderator_id
+    dispute?.moderator ||
+    (dispute?.moderator_id
       ? {
-          id: order.dispute.moderator_id,
-          name: order.dispute.moderator_name || null,
-          joined_at: order.dispute.moderator_joined_at || null,
+          id: dispute.moderator_id,
+          name: dispute.moderator_name || null,
+          joined_at: dispute.moderator_joined_at || null,
         }
       : null);
   const disputeModeratorId = disputeModerator?.id || null;
-  const disputeStatus = order?.dispute?.status || null;
+  const disputeStatus = useMemo(
+    () => (dispute?.status ? String(dispute.status).toUpperCase() : null),
+    [dispute?.status]
+  );
   const hasAssignedModerator = Boolean(disputeModeratorId);
   const isAssignedModerator =
     Boolean(disputeModeratorId && user?.id && String(disputeModeratorId) === String(user.id));
-  // INICIO CAMBIO CORRECCIÓN DE ORTOGRAFÍA
   const parseError = (err, fallback = "No pudimos completar la acción. Inténtalo otra vez.") =>
     err?.response?.data?.message || err?.message || fallback;
   // FIN CAMBIO CORRECCIÓN DE ORTOGRAFÍA
@@ -175,12 +179,13 @@ export default function OrderDetail() {
     return disputeStatus === DISPUTE_STATUSES.OPEN && !hasAssignedModerator;
   }, [isSupportUser, disputeStatus, hasAssignedModerator]);
 
-  const canResolveDispute = useMemo(() => {
-    if (disputeStatus !== DISPUTE_STATUSES.OPEN) return false;
+  const canResolveDisputeFromOrder = useMemo(() => {
+    if (!dispute || !disputeStatus) return false;
+    if (!["OPEN", "IN_REVIEW"].includes(disputeStatus)) return false;
     if (!isSupportUser) return false;
     if (user?.id && disputeModeratorId && String(disputeModeratorId) === String(user.id)) return true;
     return Boolean(user?.isSuperadmin || user?.role === "admin");
-  }, [disputeStatus, isSupportUser, disputeModeratorId, user?.id, user?.isSuperadmin, user?.role]);
+  }, [dispute, disputeStatus, isSupportUser, disputeModeratorId, user?.id, user?.isSuperadmin, user?.role]);
 
   const statusLabel = useMemo(() => {
     const s = order?.status;
@@ -209,6 +214,19 @@ export default function OrderDetail() {
         return s;
     }
   }, [order?.status]);
+  const loadOrder = async ({ silent = false } = {}) => {
+    if (!id) return;
+    if (!silent) setLoading(true);
+    try {
+      const { data } = await getOrderDetail(id);
+      setOrder(data);
+      if (data?.delivery_payload?.note) setDeliveryNote(data.delivery_payload.note);
+    } catch (err) {
+      if (!silent) setOrder(null);
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
   const loadMessages = async () => {
     if (!order) return;
     setMsgLoading(true);
@@ -228,21 +246,8 @@ export default function OrderDetail() {
     }
   };
 
-  const load = async () => {
-    setLoading(true);
-    try {
-      const { data } = await getOrderDetail(id);
-      setOrder(data);
-      if (data?.delivery_payload?.note) setDeliveryNote(data.delivery_payload.note);
-    } catch (err) {
-      setOrder(null);
-    } finally {
-      setLoading(false);
-    }
-  };
-
   useEffect(() => {
-    load();
+    loadOrder();
   }, [id]);
 
   useEffect(() => {
@@ -251,6 +256,18 @@ export default function OrderDetail() {
     loadMessages();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [order?.id]);
+
+  // Polling ligero para mantener orden y chat actualizados sin F5
+  useEffect(() => {
+    const finalStates = new Set(["CANCELLED", "REFUNDED", "RELEASED"]);
+    if (!order || finalStates.has(order.status)) return undefined;
+    const intervalId = setInterval(() => {
+      loadOrder({ silent: true });
+      loadMessages();
+    }, 9000);
+    return () => clearInterval(intervalId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order?.id, order?.status]);
 
   useEffect(() => {
     if (msgListRef.current) {
@@ -266,6 +283,7 @@ export default function OrderDetail() {
       setMsgText("");
       setMsgFile(null);
       await loadMessages();
+      await loadOrder({ silent: true });
       await markOrderRead(order.id).catch(() => {});
     } catch (err) {
       addToast(parseError(err, "No se pudo enviar el mensaje"), "error");
@@ -280,7 +298,7 @@ export default function OrderDetail() {
       description: "Notificaremos al comprador y quedará registro en el chat.",
       action: async () => {
         await startDelivery(order.id);
-        await load();
+        await loadOrder({ silent: true });
       },
     });
   };
@@ -314,7 +332,7 @@ export default function OrderDetail() {
         setConfirmModal((prev) => ({ ...prev, busy: true, error: null }));
         try {
           await deliverOrder(order.id, { files, note });
-          await load();
+          await loadOrder({ silent: true });
           setDeliveryFiles([]);
         } catch (err) {
           setConfirmModal((prev) => ({ ...prev, busy: false, error: parseError(err) }));
@@ -333,7 +351,8 @@ export default function OrderDetail() {
       description: "Esto liberará el pago al vendedor tras la validación.",
       action: async () => {
         await confirmOrder(order.id);
-        await load();
+        await loadOrder({ silent: true });
+        await refreshCurrentUser();
       },
     });
   };
@@ -349,7 +368,7 @@ export default function OrderDetail() {
     setDisputeModal((prev) => ({ ...prev, busy: true, error: null }));
     try {
       await disputeOrder(order.id, { reason });
-      await load();
+      await loadOrder({ silent: true });
       setDisputeModal({ open: false, reason: "", busy: false, error: null });
     } catch (err) {
       setDisputeModal((prev) => ({
@@ -365,7 +384,7 @@ export default function OrderDetail() {
     setJoinBusy(true);
     try {
       await assignDisputeModerator(order.dispute.id);
-      await load();
+      await loadOrder({ silent: true });
       await loadMessages();
       if (!silent) {
         addToast("Asignaste la disputa correctamente", "success");
@@ -383,8 +402,8 @@ export default function OrderDetail() {
     if (!order?.dispute?.id) return;
     const confirmText =
       decision === "buyer_win"
-        ? "Resolverás a favor del comprador y se reembolsar el pago. ¿Confirmas?"
-        : "Resolverás a favor del vendedor y se liberará el pago. Confirmas?";
+        ? "Resolverás a favor del comprador y se reembolsará el pago. ¿Confirmas?"
+        : "Resolverás a favor del vendedor y se liberará el pago. ¿Confirmas?";
     if (!window.confirm(confirmText)) return;
     const note = window.prompt("Describe brevemente tu decisión (opcional):", "") || "";
     setResolveBusy(decision);
@@ -393,7 +412,8 @@ export default function OrderDetail() {
         decision,
         resolution_note: note.trim() || undefined,
       });
-      await load();
+      await loadOrder({ silent: true });
+      await refreshCurrentUser();
       addToast("Disputa actualizada correctamente", "success");
     } catch (err) {
       addToast(parseError(err, "No se pudo resolver la disputa"), "error");
@@ -407,11 +427,25 @@ export default function OrderDetail() {
     setReleaseBusy(true);
     try {
       await releaseOrder(order.id);
-      await load();
+      await loadOrder({ silent: true });
+      await refreshCurrentUser();
     } catch (err) {
       window.alert(err?.response?.data?.message || "No se pudo liberar el pago");
     } finally {
       setReleaseBusy(false);
+    }
+  };
+
+  const refreshAll = async () => {
+    setRefreshBusy(true);
+    try {
+      await loadOrder({ silent: true });
+      await loadMessages();
+      await refreshCurrentUser();
+    } catch (err) {
+      console.warn("No se pudo refrescar la orden", err);
+    } finally {
+      setRefreshBusy(false);
     }
   };
 
@@ -425,7 +459,7 @@ export default function OrderDetail() {
         score: Number(ratingForm.score),
         comment: ratingForm.comment,
       });
-      await load();
+      await loadOrder({ silent: true });
     } catch (err) {
       setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificación");
     } finally {
@@ -456,15 +490,27 @@ export default function OrderDetail() {
       currency: "CLP",
       minimumFractionDigits: 0,
     });
+
+  const feeData = useMemo(() => {
+    if (!order) return null;
+    const src = order.fee_breakdown || {};
+    const price_base = order.price_base ?? src.price_base ?? src.base_amount ?? null;
+    const commission_fee = order.commission_fee ?? src.commission_fee ?? src.commission ?? null;
+    const commission_vat = order.commission_vat ?? src.commission_vat ?? src.commission_iva ?? null;
+    const buyer_total = order.buyer_total ?? src.buyer_total ?? src.total ?? order.total_clp ?? null;
+    const hasData = [price_base, commission_fee, commission_vat, buyer_total].some((v) => v != null);
+    return hasData ? { price_base, commission_fee, commission_vat, buyer_total } : null;
+  }, [order]);
+
   const renderFeeBreakdown = () => {
-    const bd = order?.fee_breakdown;
+    const bd = feeData;
     if (!bd) return null;
     return (
       <div className="rounded-lg border border-slate-200 bg-slate-50 p-4">
         <div className="flex items-center justify-between">
           <div>
             <p className="text-xs font-semibold uppercase text-slate-500">Desglose de precios</p>
-            <p className="text-[11px] text-slate-500">Comision 5% + IVA 19% aplicado sobre la comision.</p>
+            <p className="text-[11px] text-slate-500">Comisión 5% + IVA 19% aplicado sobre la comisión.</p>
           </div>
           <Button
             type="button"
@@ -480,26 +526,25 @@ export default function OrderDetail() {
           <div className="mt-3 space-y-1 text-sm text-slate-700">
             <div className="flex justify-between">
               <span>Precio catálogo</span>
-              <span className="font-semibold">{formatCurrency(bd.base_amount ?? order?.total_clp)}</span>
+              <span className="font-semibold">{formatCurrency(bd.price_base)}</span>
             </div>
             <div className="flex justify-between">
               <span>Comisión (5%)</span>
-              <span>{formatCurrency(bd.commission)}</span>
+              <span>{formatCurrency(bd.commission_fee)}</span>
             </div>
             <div className="flex justify-between">
               <span>IVA 19% de la comisión</span>
-              <span>{formatCurrency(bd.commission_iva)}</span>
+              <span>{formatCurrency(bd.commission_vat)}</span>
             </div>
             <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900">
               <span>Total con cargos</span>
-              <span>{formatCurrency(order?.total_clp ?? bd.total)}</span>
+              <span>{formatCurrency(bd.buyer_total)}</span>
             </div>
           </div>
         )}
       </div>
     );
   };
-
   const renderDisputeBlock = () => {
     if (!order?.dispute) return null;
     const { dispute } = order;
@@ -509,7 +554,7 @@ export default function OrderDetail() {
         BUYER_WIN: "BUYER_WIN",
         SELLER_WIN: "SELLER_WIN",
         CANCELLED: "CANCELLED",
-      }[dispute.status] || dispute.status;
+      }[disputeStatus] || disputeStatus;
     const moderator =
       dispute.moderator ||
       (dispute.moderator_id
@@ -524,7 +569,7 @@ export default function OrderDetail() {
       dispute.moderator_name ||
       (moderator?.id ? `#${String(moderator.id).slice(0, 8)}` : "Moderador asignado");
     const moderatorSince = formatDateTime(moderator?.joined_at || dispute.moderator_joined_at);
-    const showDecisionButtons = canResolveDispute && dispute.status === DISPUTE_STATUSES.OPEN;
+    const showDecisionButtons = canResolveDisputeFromOrder;
     return (
       <Card className="border-amber-200 bg-amber-50">
         <CardBody className="space-y-3">
@@ -577,17 +622,17 @@ export default function OrderDetail() {
               )}
             </div>
           )}
-          {canJoinAsModerator && (
-            <Button variant="primary" size="sm" onClick={joinAsModerator} disabled={joinBusy}>
-              {joinBusy ? "Uniendo..." : "Unirme como moderador"}
-            </Button>
-          )}
-          {showDecisionButtons && (
-            <div className="mt-2 border-t border-amber-100 pt-2 space-y-2">
-              <p className="text-xs text-amber-700">
-                {isAssignedModerator
-                  ? "Estás a cargo de esta disputa. Decide el resultado solo después de revisar el chat y las evidencias."
-                  : "Solo un administrador puede forzar la resolución si el moderador asignado no está disponible."}
+      {canJoinAsModerator && (
+        <Button variant="primary" size="sm" onClick={joinAsModerator} disabled={joinBusy}>
+          {joinBusy ? "Uniendo..." : "Unirme como moderador"}
+        </Button>
+      )}
+      {showDecisionButtons && (
+        <div className="mt-2 border-t border-amber-100 pt-2 space-y-2">
+          <p className="text-xs text-amber-700">
+            {isAssignedModerator
+              ? "Estás a cargo de esta disputa. Decide el resultado solo después de revisar el chat y las evidencias."
+              : "Solo un administrador puede forzar la resolución si el moderador asignado no está disponible."}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -657,27 +702,6 @@ export default function OrderDetail() {
         <Button type="button" variant="primary" onClick={joinAsModerator} disabled={joinBusy}>
           {joinBusy ? "Uniendo..." : "Aceptar disputa / moderar"}
         </Button>
-      )}
-      {canResolveDispute && order?.dispute?.status === DISPUTE_STATUSES.OPEN && (
-        <>
-          <Button
-            type="button"
-            variant="danger"
-            disabled={resolveBusy === "buyer_win"}
-            onClick={() => resolveDisputeAction("buyer_win")}
-          >
-            {resolveBusy === "buyer_win" ? "Resolviendo..." : "Reembolso al comprador"}
-          </Button>
-          <Button
-            type="button"
-            variant="success"
-            className="bg-emerald-600 hover:bg-emerald-500"
-            disabled={resolveBusy === "seller_win"}
-            onClick={() => resolveDisputeAction("seller_win")}
-          >
-            {resolveBusy === "seller_win" ? "Resolviendo..." : "Liberar saldo al vendedor"}
-          </Button>
-        </>
       )}
     </div>
   );
@@ -758,14 +782,25 @@ export default function OrderDetail() {
             </p>
             {isSupportUser && <p className="text-xs text-amber-600">Tu rol: Moderador</p>}
           </div>
-          <div className="flex flex-col items-end gap-2 text-sm text-slate-600">
+          <div className="flex items-center gap-2">
             <Badge variant={statusBadgeVariant[order.status] || "neutral"}>{statusLabel}</Badge>
-            <div className="text-right">
-              <p>Vendedor: {order.seller_name}</p>
-              <p>Comprador: {order.buyer_name}</p>
-            </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={refreshAll}
+              disabled={refreshBusy}
+              className="text-xs"
+            >
+              {refreshBusy ? "Actualizando..." : "Actualizar"}
+            </Button>
           </div>
         </CardHeader>
+        <CardBody className="flex justify-end text-sm text-slate-600">
+          <div className="text-right">
+            <p>Vendedor: {order.seller_name}</p>
+            <p>Comprador: {order.buyer_name}</p>
+          </div>
+        </CardBody>
       </Card>
 
       {renderDisputeBlock()}
@@ -781,7 +816,7 @@ export default function OrderDetail() {
                 <p className="text-xs text-slate-500">Nota de entrega: {order.delivery_payload.note}</p>
               )}
               <p className="text-sm font-semibold text-slate-900">
-                Precio catálogo: {formatCurrency(order.total_clp)}
+                Precio catálogo: {formatCurrency(feeData?.price_base ?? order.price_base ?? order.total_clp)}
               </p>
             </div>
           </CardBody>

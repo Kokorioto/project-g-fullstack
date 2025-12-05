@@ -5,6 +5,7 @@ import { useShop } from "../context/ShopContext";
 import Button from "../components/ui/Button";
 import Card, { CardBody, CardTitle } from "../components/ui/Card";
 import Badge from "../components/ui/Badge";
+import PriceBreakdownPreview from "../components/PriceBreakdownPreview";
 
 const CATEGORY_OPTIONS = ["Cuentas", "Ítems", "Diseños", "Coaching", "Servicios Creativos"];
 
@@ -208,9 +209,6 @@ export default function Catalogo() {
         const sellerId = product.vendorId || product.vendor_id || product.sellerId || product.seller_id || "";
         const fee = product.fee_breakdown || null;
         const baseAmount = fee?.base_amount ?? Number(product.price || 0);
-        const commission = fee?.commission ?? Math.round(baseAmount * 0.05);
-        const commissionIva = fee?.commission_iva ?? Math.round(commission * 0.19);
-        const totalWithFees = fee?.total ?? baseAmount + commission + commissionIva;
 
         return (
           <Card key={product.id} className="flex h-full flex-col shadow-sm">
@@ -256,20 +254,7 @@ export default function Catalogo() {
                 </p>
               </div>
 
-              <div className="space-y-1 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-[11px] text-slate-600">
-                <div className="flex justify-between">
-                  <span>Comisión 5%</span>
-                  <span>{formatCurrency.format(commission)}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span>IVA 19% (sobre comisión)</span>
-                  <span>{formatCurrency.format(commissionIva)}</span>
-                </div>
-                <div className="flex justify-between border-t border-slate-200 pt-1 font-semibold text-slate-900">
-                  <span>Total estimado</span>
-                  <span>{formatCurrency.format(totalWithFees)}</span>
-                </div>
-              </div>
+              <PriceBreakdownPreview priceBase={baseAmount} />
 
               <div className="space-y-1 text-[11px] text-slate-500">
                 <p>{product.deliveryTimeHours ? `Entrega estimada: ${product.deliveryTimeHours} hrs` : ""}</p>

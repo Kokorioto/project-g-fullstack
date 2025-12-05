@@ -26,6 +26,9 @@ export default function Wallet() {
     locked: 0,
     withdrawn: 0,
     available: 0,
+    withdrawable_balance_clp: 0,
+    wallet_balance_clp: 0,
+    locked_for_payout_clp: 0,
     currency: 'CLP',
   });
   const [payouts, setPayouts] = useState([]);
@@ -119,7 +122,12 @@ export default function Wallet() {
           <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <p className="text-xs uppercase text-slate-500">Saldo disponible</p>
-              <p className="text-2xl font-semibold text-slate-900">{formatCLP(balances.available)}</p>
+              <p className="text-2xl font-semibold text-slate-900">
+                {formatCLP(balances.withdrawable_balance_clp ?? balances.available)}
+              </p>
+              <p className="text-[11px] text-slate-500">
+                Billetera: {formatCLP(balances.wallet_balance_clp ?? 0)} · Bloqueado: {formatCLP(balances.locked_for_payout_clp ?? balances.locked ?? 0)}
+              </p>
             </div>
             <div className="rounded-xl border border-slate-200 bg-white p-4">
               <p className="text-xs uppercase text-slate-500">Pagos liberados</p>
