@@ -55,26 +55,27 @@ const statusBadgeVariant = {
   REFUNDED: "danger",
   CANCELLED: "danger",
 };
-const ActionModal = ({
-  open,
-  title,
-  description,
-  onCancel,
-  onConfirm,
-  confirmLabel = "Confirmar",
-  cancelLabel = "Cancelar",
-  tone = "primary",
-  busy = false,
-  error = null,
-  disableConfirm = false,
-  children,
-}) => {
-  if (!open) return null;
-  const confirmClasses = toneClasses[tone] || toneClasses.primary;
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
-      <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={busy ? undefined : onCancel} />
-      <div className="relative w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl">
+  const ActionModal = ({
+    open,
+    title,
+    description,
+    onCancel,
+    onConfirm,
+    confirmLabel = "Confirmar",
+    cancelLabel = "Cancelar",
+    tone = "primary",
+    busy = false,
+    error = null,
+    disableConfirm = false,
+    children,
+  }) => {
+    if (!open) return null;
+    const renderedChildren = typeof children === "function" ? children() : children;
+    const confirmClasses = toneClasses[tone] || toneClasses.primary;
+    return (
+      <div className="fixed inset-0 z-50 flex items-center justify-center px-4 py-6">
+        <div className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm" onClick={busy ? undefined : onCancel} />
+        <div className="relative w-full max-w-md space-y-4 rounded-xl bg-white p-6 shadow-2xl">
         <div className="flex items-start justify-between gap-4">
           <div>
             <h3 className="text-lg font-semibold text-slate-900">{title}</h3>
@@ -89,7 +90,7 @@ const ActionModal = ({
             <span aria-hidden="true">&times;</span>
           </button>
         </div>
-        {children && <div className="text-sm text-slate-600">{children}</div>}
+        {renderedChildren && <div className="text-sm text-slate-600">{renderedChildren}</div>}
         {error && (
           <div className="rounded border border-rose-200 bg-rose-50 px-3 py-2 text-sm text-rose-600">{error}</div>
         )}
@@ -159,9 +160,9 @@ export default function OrderDetail() {
   const hasAssignedModerator = Boolean(disputeModeratorId);
   const isAssignedModerator =
     Boolean(disputeModeratorId && user?.id && String(disputeModeratorId) === String(user.id));
-  const parseError = (err, fallback = "No pudimos completar la acci├│n. Int├®ntalo otra vez.") =>
+  const parseError = (err, fallback = "No pudimos completar la accion. Intentalo otra vez.") =>
     err?.response?.data?.message || err?.message || fallback;
-  // FIN CAMBIO CORRECCI├ôN DE ORTOGRAF├ìA
+  // FIN CAMBIO CORRECCION DE ORTOGRAFiA
 
   const isSupportUser = useMemo(() => {
     if (!user) return false;
@@ -180,7 +181,7 @@ export default function OrderDetail() {
   const shouldShowConfirmButton =
     isBuyer && ["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"].includes(order?.status || "");
   const canConfirmReception = isBuyer && sellerMarkedDelivery && order?.status === "DELIVERED_BY_SELLER";
-  // Visibilidad de montos según rol
+  // Visibilidad de montos segun rol
   const showBuyerAmounts = isSupportUser || isBuyer;
   const showSellerAmounts = isSupportUser || isSeller;
 
@@ -306,7 +307,7 @@ export default function OrderDetail() {
     setConfirmModal({
       open: true,
       title: "Iniciar entrega",
-      description: "Notificaremos al comprador y quedar├í registro en el chat.",
+      description: "Notificaremos al comprador y quedara registro en el chat.",
       action: async () => {
         await startDelivery(order.id);
         await loadOrder({ silent: true });
@@ -319,30 +320,8 @@ export default function OrderDetail() {
     setConfirmModal({
       open: true,
       title: "Marcar entrega",
-      description: "Envía un mensaje de entrega y archivos si es necesario.",
-      content: (
-        <div className="space-y-2">
-          <label className="block text-xs font-semibold text-slate-600">
-            Detalle de entrega
-            <textarea
-              rows={3}
-              value={deliveryNote}
-              onChange={(e) => setDeliveryNote(e.target.value)}
-              placeholder="Agrega instrucciones o evidencia textual"
-              className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
-            />
-          </label>
-          <div className="space-y-1">
-            <p className="text-xs font-semibold text-slate-600">Evidencia (opcional)</p>
-            <input
-              type="file"
-              multiple
-              accept="image/*"
-              onChange={(e) => setDeliveryFiles(Array.from(e.target.files || []).slice(0, 3))}
-            />
-          </div>
-        </div>
-      ),
+      description: "Envia un mensaje de entrega y archivos si es necesario.",
+      mode: "deliver",
       action: async () => {
         const files = deliveryFiles;
         const note = deliveryNote;
@@ -364,13 +343,13 @@ export default function OrderDetail() {
   const handleConfirmReception = async () => {
     if (!order) return;
     if (!canConfirmReception) {
-      addToast("Podrás confirmar la recepción cuando el vendedor marque la entrega.", "info");
+      addToast("Podras confirmar la recepcion cuando el vendedor marque la entrega.", "info");
       return;
     }
     setConfirmModal({
       open: true,
-      title: "Confirmar recepción",
-      description: "Esto liberará el pago al vendedor tras la validación.",
+      title: "Confirmar recepcion",
+      description: "Esto liberara el pago al vendedor tras la validacion.",
       action: async () => {
         await confirmOrder(order.id);
         await loadOrder({ silent: true });
@@ -424,10 +403,10 @@ export default function OrderDetail() {
     if (!order?.dispute?.id) return;
     const confirmText =
       decision === "buyer_win"
-        ? "Resolver├ís a favor del comprador y se reembolsar├í el pago. ┬┐Confirmas?"
-        : "Resolver├ís a favor del vendedor y se liberar├í el pago. ┬┐Confirmas?";
+        ? "Resolveras a favor del comprador y se reembolsara el pago. Confirmas?"
+        : "Resolveras a favor del vendedor y se liberara el pago. Confirmas?";
     if (!window.confirm(confirmText)) return;
-    const note = window.prompt("Describe brevemente tu decisi├│n (opcional):", "") || "";
+    const note = window.prompt("Describe brevemente tu decision (opcional):", "") || "";
     setResolveBusy(decision);
     try {
       await resolveDispute(order.dispute.id, {
@@ -483,7 +462,7 @@ export default function OrderDetail() {
       });
       await loadOrder({ silent: true });
     } catch (err) {
-      setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificaci├│n");
+      setRatingError(err?.response?.data?.message || "No pudimos registrar tu calificacion");
     } finally {
       setRatingBusy(false);
     }
@@ -503,7 +482,7 @@ export default function OrderDetail() {
   const ratingStars = (value) => {
     const total = 5;
     const normalized = Math.max(0, Math.min(total, Math.round(Number(value) || 0)));
-    return "?".repeat(normalized) + "?".repeat(total - normalized);
+    return "*".repeat(normalized) + ".".repeat(total - normalized);
   };
 
   const formatCurrency = (value) =>
@@ -562,7 +541,7 @@ export default function OrderDetail() {
           <div>
             <p className="text-xs font-semibold uppercase text-slate-500">Desglose de precios</p>
             <p className="text-[11px] text-slate-500">
-              Comisión comprador y vendedor 5%, IVA 19% sobre comisiones, cargo Webpay 3% asumido por comprador.
+              Comision comprador y vendedor 5%, IVA 19% sobre comisiones, cargo Webpay 3% asumido por comprador.
             </p>
           </div>
           <Button
@@ -581,15 +560,15 @@ export default function OrderDetail() {
               <div className="space-y-1">
                 <p className="text-xs font-semibold uppercase text-slate-500">Para el comprador</p>
                 <div className="flex justify-between">
-                  <span>Precio catálogo</span>
+                  <span>Precio catalogo</span>
                   <span className="font-semibold">{formatCurrency(bd.price_base)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Comisión Project G (5%)</span>
+                  <span>Comision Project G (5%)</span>
                   <span>{formatCurrency(bd.buyer_fee)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>IVA 19% comisión</span>
+                  <span>IVA 19% comision</span>
                   <span>{formatCurrency(bd.buyer_fee_vat)}</span>
                 </div>
                 <div className="flex justify-between">
@@ -606,15 +585,15 @@ export default function OrderDetail() {
               <div className="space-y-1">
                 <p className="text-xs font-semibold uppercase text-slate-500">Para el vendedor</p>
                 <div className="flex justify-between">
-                  <span>Precio catálogo</span>
+                  <span>Precio catalogo</span>
                   <span className="font-semibold">{formatCurrency(bd.price_base)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>Comisión Project G (5%)</span>
+                  <span>Comision Project G (5%)</span>
                   <span>{formatCurrency(bd.seller_fee)}</span>
                 </div>
                 <div className="flex justify-between">
-                  <span>IVA 19% comisión</span>
+                  <span>IVA 19% comision</span>
                   <span>{formatCurrency(bd.seller_fee_vat)}</span>
                 </div>
                 <div className="flex justify-between border-t border-slate-200 pt-2 font-semibold text-slate-900">
@@ -672,22 +651,22 @@ export default function OrderDetail() {
                 <span className="font-semibold text-slate-900">{moderatorName}</span>
                 {isAssignedModerator && (
                   <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-white">
-                    T├║ est├ís a cargo
+                    Tu estas a cargo
                   </span>
                 )}
               </div>
               {moderatorSince && (
-                <p className="mt-1 text-[11px] text-emerald-700">Se uni├│ al chat el {moderatorSince}</p>
+                <p className="mt-1 text-[11px] text-emerald-700">Se unio al chat el {moderatorSince}</p>
               )}
             </div>
           ) : (
             <div className="rounded border border-dashed border-amber-200 bg-white px-3 py-2 text-xs text-amber-700">
-              A├║n no se asigna un moderador. El primero que se una al chat quedar├í como responsable y se mostrar├í aqu├¡.
+              Aun no se asigna un moderador. El primero que se una al chat quedara como responsable y se mostrara aqui.
             </div>
           )}
           {dispute.resolution && (
             <p className="text-sm text-amber-800">
-              <span className="font-semibold">Resoluci├│n:</span> {dispute.resolution}
+              <span className="font-semibold">Resolucion:</span> {dispute.resolution}
             </p>
           )}
           {isSupportUser && (
@@ -714,8 +693,8 @@ export default function OrderDetail() {
         <div className="mt-2 border-t border-amber-100 pt-2 space-y-2">
           <p className="text-xs text-amber-700">
             {isAssignedModerator
-              ? "Est├ís a cargo de esta disputa. Decide el resultado solo despu├®s de revisar el chat y las evidencias."
-              : "Solo un administrador puede forzar la resoluci├│n si el moderador asignado no est├í disponible."}
+              ? "Estas a cargo de esta disputa. Decide el resultado solo despues de revisar el chat y las evidencias."
+              : "Solo un administrador puede forzar la resolucion si el moderador asignado no esta disponible."}
               </p>
               <div className="flex flex-wrap gap-2">
                 <Button
@@ -749,11 +728,11 @@ export default function OrderDetail() {
       {shouldShowConfirmButton && (
         <div className="flex flex-col gap-1">
           <Button type="button" variant="primary" onClick={handleConfirmReception} disabled={!canConfirmReception}>
-            Confirmar recepción
+            Confirmar recepcion
           </Button>
           {!canConfirmReception && (
             <p className="text-xs text-slate-500">
-              Podrás confirmar la recepción cuando el vendedor haya marcado el pedido como entregado.
+              Podras confirmar la recepcion cuando el vendedor haya marcado el pedido como entregado.
             </p>
           )}
         </div>
@@ -804,7 +783,7 @@ export default function OrderDetail() {
           <h3 className="text-lg font-semibold text-slate-900">Calificar la orden</h3>
           {ratingError && <p className="text-sm text-rose-600">{ratingError}</p>}
           <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-            <label className="text-sm font-medium text-slate-700">Puntuaci├│n</label>
+            <label className="text-sm font-medium text-slate-700">Puntuacion</label>
             <select
               value={ratingForm.score}
               onChange={(e) => setRatingForm((p) => ({ ...p, score: e.target.value }))}
@@ -825,7 +804,7 @@ export default function OrderDetail() {
             className="w-full rounded border border-slate-300 px-3 py-2 text-sm"
           />
           <Button type="submit" onClick={submitRating} disabled={ratingBusy}>
-            {ratingBusy ? "Enviando..." : "Enviar calificaci├│n"}
+            {ratingBusy ? "Enviando..." : "Enviar calificacion"}
           </Button>
         </CardBody>
       </Card>
@@ -908,13 +887,13 @@ export default function OrderDetail() {
           <CardBody className="flex flex-col gap-4 sm:flex-row">
             <img src={listingImage} alt={order.listing_title} className="h-28 w-40 rounded object-cover" />
             <div className="space-y-2 text-sm text-slate-700">
-              <p className="text-xs uppercase text-slate-400">{order.listing_category || "├¡tem"}</p>
+              <p className="text-xs uppercase text-slate-400">{order.listing_category || "item"}</p>
               <p className="text-lg font-semibold text-slate-900">{order.listing_title}</p>
               {order.delivery_payload?.note && (
                 <p className="text-xs text-slate-500">Nota de entrega: {order.delivery_payload.note}</p>
               )}
               <p className="text-sm font-semibold text-slate-900">
-                Precio cat├ílogo: {formatCurrency(feeData?.price_base ?? order.price_base ?? order.total_clp)}
+                Precio catalogo: {formatCurrency(feeData?.price_base ?? order.price_base ?? order.total_clp)}
               </p>
             </div>
           </CardBody>
@@ -991,7 +970,7 @@ export default function OrderDetail() {
             <CardBody className="space-y-3">
               <h3 className="text-sm font-semibold text-slate-900">Pagos y seguridad</h3>
               <p className="text-sm text-slate-600">
-                Pago recibido correctamente. Los fondos est├ín en escrow mientras el vendedor entrega tu pedido.
+                Pago recibido correctamente. Los fondos estan en escrow mientras el vendedor entrega tu pedido.
               </p>
               {order?.dispute?.status && (
                 <p className="text-sm text-amber-700">Disputa: {order.dispute.status}</p>
@@ -1023,12 +1002,36 @@ export default function OrderDetail() {
         }}
         confirmLabel={confirmModal.confirmLabel}
         cancelLabel={confirmModal.cancelLabel}
-        tone={confirmModal.tone || "primary"}
-        busy={confirmModal.busy}
-        error={confirmModal.error}
-        disableConfirm={confirmModal.disableConfirm}
-      >
-        {confirmModal.content}
+      tone={confirmModal.tone || "primary"}
+      busy={confirmModal.busy}
+      error={confirmModal.error}
+      disableConfirm={confirmModal.disableConfirm}
+    >
+        {confirmModal.mode === "deliver" ? (
+          <div className="space-y-2">
+            <label className="block text-xs font-semibold text-slate-600">
+              Detalle de entrega
+              <textarea
+                rows={3}
+                value={deliveryNote}
+                onChange={(e) => setDeliveryNote(e.target.value)}
+                placeholder="Agrega instrucciones o evidencia textual"
+                className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2"
+              />
+            </label>
+            <div className="space-y-1">
+              <p className="text-xs font-semibold text-slate-600">Evidencia (opcional)</p>
+              <input
+                type="file"
+                multiple
+                accept="image/*"
+                onChange={(e) => setDeliveryFiles(Array.from(e.target.files || []).slice(0, 3))}
+              />
+            </div>
+          </div>
+        ) : (
+          confirmModal.content
+        )}
       </ActionModal>
 
       <ActionModal
@@ -1050,5 +1053,6 @@ export default function OrderDetail() {
     </div>
   );
 }
+
 
 
