@@ -35,7 +35,7 @@ const adaptAuction = (raw) => {
   if (!raw) return null;
   return {
     id: raw.id,
-    host: raw.host_name || raw.host || "Anfitrión",
+    host: raw.host_name || raw.host || "Subastador",
     hostId: raw.host_id || raw.hostId,
     title: raw.title || raw.titulo || null,
     streamMode: raw.stream_mode || raw.streamMode || "screen",
@@ -799,10 +799,11 @@ export default function Subasta() {
     setStreamReportOpen(false);
   };
 
+  // CORRECCIÓN SINTAXIS BLOQUE SUBASTADOR
   const livePlaceholder =
     auction?.streamMode === "camera"
-      ? "El anfitrión está usando su cámara en directo."
-      : "El anfitrión está compartiendo su pantalla en directo.";
+      ? `Subastador: ${auction?.host || "Subastador"} está usando su cámara en directo.`
+      : `Subastador: ${auction?.host || "Subastador"} está compartiendo su pantalla en directo.`;
 
   useEffect(() => {
     if (!auction?.id) return;
@@ -1008,7 +1009,7 @@ export default function Subasta() {
                 ) : !user ? (
                   <p className="text-sm text-rose-500">Debes iniciar sesión para pujar.</p>
                 ) : (
-                  <p className="text-sm text-slate-500">Eres el anfitrión, solo los espectadores pueden pujar.</p>
+                  <p className="text-sm text-slate-500">Eres el subastador, solo los espectadores pueden pujar.</p>
                 )}
               </div>
 
@@ -1222,7 +1223,7 @@ export default function Subasta() {
                       {a.title || "Subasta en vivo"}
                     </p>
                     <p className="text-sm font-semibold text-slate-900">
-                      {a.host || "Anfitrión"} · {currencyFormatter.format(a.currentBid || a.startAmount || 0)}
+                      {a.host || "Subastador"} · {currencyFormatter.format(a.currentBid || a.startAmount || 0)}
                     </p>
                     <p className="text-xs text-slate-500">
                       Incremento mínimo: {currencyFormatter.format(a.increment || 0)}

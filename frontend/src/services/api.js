@@ -1,4 +1,4 @@
-import axios from "axios";
+﻿import axios from "axios";
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
 
@@ -23,14 +23,14 @@ apiClient.interceptors.request.use((config) => {
       config.headers.Authorization = `Bearer ${token}`;
     }
   } catch (error) {
-    console.warn("No se pudo parsear la sesión almacenada", error);
+    console.warn("No se pudo parsear la sesiÃ³n almacenada", error);
   }
 
   return config;
 });
 
-// Opcional: si el token es inválido/expira, limpiar sesión para forzar login
-// Nota: no limpiamos la sesión automáticamente en 401/403 para evitar
+// Opcional: si el token es invÃ¡lido/expira, limpiar sesiÃ³n para forzar login
+// Nota: no limpiamos la sesiÃ³n automÃ¡ticamente en 401/403 para evitar
 // desconectar al usuario por errores transitorios. El manejo se hace en UI.
 
 export const login = (data) => apiClient.post("/users/login", data);
@@ -81,7 +81,7 @@ export const deleteProduct = (id) => apiClient.delete(`/products/${id}`);
 export const listMySales = () => apiClient.get("/orders/sales");
 
 // New Orders API (escrow)
-// Preferir listing_id. Acepta también objeto producto con {listingId}
+// Preferir listing_id. Acepta tambiÃ©n objeto producto con {listingId}
 export const createOrder = (arg) => {
   if (typeof arg === 'object' && arg && arg.listingId) {
     const payload = { listing_id: arg.listingId };
@@ -175,6 +175,11 @@ export const answerListingQuestion = (listingId, questionId, payload) =>
 // Subastas en vivo
 export const listAuctions = () => apiClient.get('/auctions');
 export const getAuction = (id) => apiClient.get(`/auctions/${id}`);
+// INICIO CAMBIO CHAT SUBASTA (REUTILIZAR LOGICA VENDEDOR-COMPRADOR)
+export const listAuctionMessages = (id) => apiClient.get(`/auctions/${id}/messages`);
+export const sendAuctionMessage = (id, payload = {}) =>
+  apiClient.post(`/auctions/${id}/messages`, { message: payload.message || payload.body || payload.text || payload });
+// FIN CAMBIO CHAT SUBASTA (REUTILIZAR LOGICA VENDEDOR-COMPRADOR)
 export const startAuction = (payload) => apiClient.post('/auctions', payload);
 export const placeBid = (id, amount) => apiClient.post(`/auctions/${id}/bids`, { amount });
 export const closeAuction = (id) => apiClient.post(`/auctions/${id}/close`);

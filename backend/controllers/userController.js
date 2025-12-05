@@ -33,14 +33,14 @@ export const registerUser = async (req, res) => {
     return res.status(400).json({ message: "Faltan campos obligatorios" });
   }
 
-  // Política de contraseña: >=10 caracteres, letras, números y símbolo
-  const strongPwd = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{10,}$/;
+  // INICIO CAMBIO REGLA CONTRASENA 6-12 CARACTERES
+  const strongPwd = /^(?=.*[A-Za-z])(?=.*\d)(?=.*[^A-Za-z0-9]).{6,12}$/;
   if (!strongPwd.test(password)) {
     return res.status(400).json({
-      message: "La contraseña no cumple la política mínima (>=10, letras, números y símbolo)",
+      message: "La contrasena debe tener entre 6 y 12 caracteres, e incluir letras, numeros y un simbolo",
     });
   }
-
+  // FIN CAMBIO REGLA CONTRASENA 6-12 CARACTERES
   // INICIO CAMBIO CONFIRMAR CONTRASENA
   if (password !== passwordConfirmation) {
     return res.status(400).json({ message: "Las contrasenas no coinciden" });
@@ -57,12 +57,12 @@ export const registerUser = async (req, res) => {
   try {
     const existing = await pool.query("SELECT 1 FROM users WHERE email = $1", [normalizedEmail]);
     if (existing.rows.length > 0) {
-      return res.status(409).json({ message: "Este correo ya está registrado" });
+      return res.status(409).json({ message: "Este correo ya estÃ¡ registrado" });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Generar username único basado en nombre o email
+    // Generar username Ãºnico basado en nombre o email
     let base = (nombre || email.split("@")[0])
       .toString()
       .trim()
@@ -106,10 +106,18 @@ export const registerUser = async (req, res) => {
   }
 };
 
-// Iniciar sesión
+// Iniciar sesiÃ³n
 export const loginUser = async (req, res) => {
   const { email, password } = req.body;
   const normalizedEmail = (email || "").trim().toLowerCase();
+
+  // INICIO CAMBIO REGLA CONTRASENA 6-12 CARACTERES
+  if (!password || password.length < 6 || password.length > 12) {
+    return res.status(400).json({
+      message: "La contrasena debe tener entre 6 y 12 caracteres",
+    });
+  }
+  // FIN CAMBIO REGLA CONTRASENA 6-12 CARACTERES
 
   try {
     const result = await pool.query(
@@ -127,7 +135,7 @@ export const loginUser = async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password_hash);
 
     if (!isMatch) {
-      return res.status(401).json({ message: "Contraseña incorrecta" });
+      return res.status(401).json({ message: "ContraseÃ±a incorrecta" });
     }
 
     const token = jwt.sign(
@@ -141,7 +149,7 @@ export const loginUser = async (req, res) => {
       token,
     });
   } catch (err) {
-    console.error("Error al iniciar sesión:", err);
+    console.error("Error al iniciar sesiÃ³n:", err);
     res.status(500).json({ message: "Error del servidor" });
   }
 };
@@ -178,8 +186,8 @@ export const getMyVerificationStatus = async (req, res) => {
     );
     return res.json({ isVerified: users[0].is_verified, lastRequest: requests[0] || null });
   } catch (e) {
-    console.error("Error en estado de verificación", e);
-    return res.status(500).json({ message: "No se pudo obtener verificación" });
+    console.error("Error en estado de verificaciÃ³n", e);
+    return res.status(500).json({ message: "No se pudo obtener verificaciÃ³n" });
   }
 };
 
@@ -199,8 +207,8 @@ export const requestVerification = async (req, res) => {
     );
     return res.status(201).json(rows[0]);
   } catch (e) {
-    console.error("Error solicitando verificación", e);
-    return res.status(500).json({ message: "No se pudo solicitar verificación" });
+    console.error("Error solicitando verificaciÃ³n", e);
+    return res.status(500).json({ message: "No se pudo solicitar verificaciÃ³n" });
   }
 };
 
@@ -268,7 +276,7 @@ export const getPublicProfile = async (req, res) => {
       reviews,
     });
   } catch (err) {
-    console.error("Error al cargar perfil público", err);
+    console.error("Error al cargar perfil pÃºblico", err);
     return res.status(500).json({ message: "No se pudo cargar el perfil" });
   }
 };
@@ -315,7 +323,7 @@ export const getFinancialProfile = async (req, res) => {
     });
   } catch (err) {
     console.error('Error obteniendo finanzas', err);
-    return res.status(500).json({ message: 'No se pudo obtener la información financiera' });
+    return res.status(500).json({ message: 'No se pudo obtener la informaciÃ³n financiera' });
   }
 };
 
@@ -392,7 +400,7 @@ export const requestPayout = async (req, res) => {
   const userId = req.user.id;
   const amount = Number(req.body?.amount_clp);
   if (!Number.isFinite(amount) || amount <= 0) {
-    return res.status(422).json({ message: 'Monto inválido' });
+    return res.status(422).json({ message: 'Monto invÃ¡lido' });
   }
   try {
     const { rows: users } = await pool.query(

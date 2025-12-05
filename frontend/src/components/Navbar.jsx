@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { useShop } from "../context/ShopContext";
-import CartDrawer from "./cart/CartDrawer";
 import NotificationBell from "./NotificationBell.jsx";
 
 const linkStyle = ({ isActive }) =>
@@ -21,7 +19,9 @@ const balanceFormatter = new Intl.NumberFormat("es-CL", {
 
 const publicLinks = [
   { to: "/", label: "Inicio", exact: true },
-  { to: "/catalogo", label: "Catalogo" },
+  // INICIO CAMBIO CORRECCIÓN DE ORTOGRAFÍA
+  { to: "/catalogo", label: "Catálogo" },
+  // FIN CAMBIO CORRECCIÓN DE ORTOGRAFÍA
   { to: "/subasta", label: "Subasta" },
   { to: "/planes", label: "Planes" },
   { to: "/soporte", label: "Soporte" },
@@ -50,8 +50,6 @@ const MenuSection = ({ title, links, onNavigate }) => {
 
 export default function Navbar() {
   const { user, logout } = useAuth();
-  const { cartItems } = useShop();
-  const [openCart, setOpenCart] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef(null);
   const isAdmin = user && (user.role === "admin" || user.isSuperadmin);
@@ -145,18 +143,8 @@ export default function Navbar() {
 
           <div className="flex items-center gap-3">
             {user && <NotificationBell />}
-            <button
-              type="button"
-              onClick={() => setOpenCart(true)}
-              className="relative inline-flex items-center justify-center rounded-lg px-3 py-2 text-sm font-medium text-slate-200 hover:text-white hover:bg-white/10"
-            >
-              Carrito
-              {cartItems.length > 0 && (
-                <span className="ml-2 inline-flex items-center justify-center rounded-full bg-indigo-500 px-2 py-0.5 text-xs font-semibold text-white">
-                  {cartItems.length}
-                </span>
-              )}
-            </button>
+            {/* INICIO CAMBIO ELIMINAR CARRITO: se retira el acceso al carrito */}
+            {/* FIN CAMBIO ELIMINAR CARRITO */}
             {user && (
               <Link
                 to="/publicar"
@@ -268,7 +256,6 @@ export default function Navbar() {
         </div>
       </nav>
 
-      <CartDrawer open={openCart} onClose={() => setOpenCart(false)} />
     </>
   );
 }

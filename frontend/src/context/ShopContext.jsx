@@ -11,7 +11,6 @@ const ShopContext = createContext(null);
 
 export function ShopProvider({ children }) {
   const [products, setProducts] = useState([]);
-  const [cartItems, setCartItems] = useState([]);
   const [isLoadingProducts, setIsLoadingProducts] = useState(false);
   const [productFilters, setProductFilters] = useState({
     search: "",
@@ -73,11 +72,6 @@ export function ShopProvider({ children }) {
     return data;
   }, []);
 
-  const addToCart = useCallback((product) => {
-    if (!product) return;
-    setCartItems([product]);
-  }, []);
-
   const removeProduct = useCallback((productId) => {
     setProducts((prev) => prev.filter((product) => product.id !== productId));
   }, []);
@@ -87,45 +81,31 @@ export function ShopProvider({ children }) {
     setProducts((prev) => prev.map((p) => (p.id === updated.id ? { ...p, ...updated } : p)));
   }, []);
 
-  const removeFromCart = useCallback((productId) => {
-    setCartItems((prev) => prev.filter((item) => item.id !== productId));
-  }, []);
-
-  const clearCart = useCallback(() => {
-    setCartItems([]);
-  }, []);
-
+  // INICIO CAMBIO ELIMINAR CARRITO
   const value = useMemo(
     () => ({
       products,
-      cartItems,
       isLoadingProducts,
       productFilters,
       meta,
       fetchProducts,
       publishProduct,
-      addToCart,
       removeProduct,
       updateProductLocal,
-      removeFromCart,
-      clearCart,
       setProductFilters,
     }),
     [
       products,
-      cartItems,
       isLoadingProducts,
       productFilters,
       meta,
       fetchProducts,
       publishProduct,
-      addToCart,
       removeProduct,
       updateProductLocal,
-      removeFromCart,
-      clearCart,
     ]
   );
+  // FIN CAMBIO ELIMINAR CARRITO
 
   return <ShopContext.Provider value={value}>{children}</ShopContext.Provider>;
 }

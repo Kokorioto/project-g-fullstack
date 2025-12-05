@@ -6,9 +6,7 @@ import Register from './pages/Register';
 import Catalogo from './pages/Catalogo';
 import PublicarProducto from './pages/PublicarProducto';
 import ProductDetail from './pages/ProductDetail';
-import Checkout from './pages/Checkout';
 import Dashboard from './pages/Dashboard';
-import Carrito from './pages/Carrito';
 import Perfil from './pages/Perfil.jsx';
 import AdminPanel from './pages/AdminPanel';
 import Soporte from './pages/Soporte';
@@ -46,8 +44,8 @@ export default function App() {
           <Route path="/publicar" element={user ? <PublicarProducto /> : <Navigate to="/login" />} />
           <Route path="/productos/:id" element={<ProductDetail />} />
           <Route path="/orden/:id" element={user ? <OrderDetail /> : <Navigate to="/login" />} />
-          <Route path="/checkout" element={<Checkout />} />
-          <Route path="/carrito" element={<Carrito />} />
+          {/* INICIO CAMBIO ELIMINAR CARRITO: rutas de carrito/checkout removidas */}
+          {/* FIN CAMBIO ELIMINAR CARRITO */}
           <Route path="/perfil" element={user ? <Perfil /> : <Navigate to="/login" />} />
           <Route path="/pago" element={<PaymentResult />} />
           <Route path="/payment-result" element={<PaymentResult />} />

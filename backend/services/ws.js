@@ -1,4 +1,4 @@
-import { WebSocketServer } from "ws";
+﻿import { WebSocketServer } from "ws";
 import { randomUUID } from "crypto";
 import { pool } from "../config/db.js";
 import jwt from "../utils/jwt.js";
@@ -85,11 +85,11 @@ async function joinAuction(ws, { auctionId, role }) {
   ws.auctionId = auctionId;
   if (role === "host") {
     room.host = ws;
-    // Notificar a espectadores que llegó host
+    // Notificar a espectadores que llegÃ³ host
     room.viewers.forEach((viewerWs) => send(viewerWs, { type: "auction:host_ready", auctionId }));
   } else {
     room.viewers.set(String(ws.userId), ws);
-    // Notificar al host que llegó un viewer
+    // Notificar al host que llegÃ³ un viewer
     if (room.host) {
       send(room.host, { type: "auction:viewer_joined", auctionId, viewerId: ws.userId });
     }
@@ -155,6 +155,13 @@ function appendChat(auctionId, message) {
   }
 }
 
+// INICIO CAMBIO CHAT SUBASTA (REUTILIZAR LOGICA VENDEDOR-COMPRADOR)
+export function cacheAuctionChatMessage(message) {
+  if (!message || !message.auctionId) return;
+  appendChat(message.auctionId, message);
+}
+// FIN CAMBIO CHAT SUBASTA (REUTILIZAR LOGICA VENDEDOR-COMPRADOR)
+
 async function handleChat(ws, msg = {}) {
   const auctionId = msg.auctionId || ws.auctionId;
   if (!auctionId) return;
@@ -179,7 +186,9 @@ async function handleChat(ws, msg = {}) {
     message: text.slice(0, 500),
     timestamp: new Date().toISOString(),
   };
-  appendChat(auctionId, payload);
+  // INICIO CAMBIO CHAT SUBASTA (REUTILIZAR LOGICA VENDEDOR-COMPRADOR)
+  cacheAuctionChatMessage(payload);
+  // FIN CAMBIO CHAT SUBASTA (REUTILIZAR LOGICA VENDEDOR-COMPRADOR)
   try {
     await pool.query(
       `INSERT INTO auction_messages (auction_id, sender_id, sender_name, message)
@@ -187,7 +196,7 @@ async function handleChat(ws, msg = {}) {
       [auctionId, ws.userId || null, ws.displayName || null, payload.message]
     );
   } catch {
-    // si falla la inserción, igual emitimos el mensaje en vivo
+    // si falla la inserciÃ³n, igual emitimos el mensaje en vivo
   }
   broadcastAuction(auctionId, payload);
 }
@@ -268,5 +277,7 @@ export function notifyUsers(userIds, event) {
   broadcastToUsers(userIds, event);
 }
 
-export default { initWs, notifyUsers };
+// INICIO CAMBIO CHAT SUBASTA (REUTILIZAR LOGICA VENDEDOR-COMPRADOR)
+export default { initWs, notifyUsers, cacheAuctionChatMessage };
+// FIN CAMBIO CHAT SUBASTA (REUTILIZAR LOGICA VENDEDOR-COMPRADOR)
 

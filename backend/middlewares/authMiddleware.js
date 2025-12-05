@@ -1,4 +1,4 @@
-﻿import dotenv from "dotenv";
+import dotenv from "dotenv";
 import jwt from "../utils/jwt.js";
 import { pool } from "../config/db.js";
 
@@ -35,3 +35,44 @@ export const verifyToken = async (req, res, next) => {
     return res.status(403).json({ message: "Token inválido o expirado" });
   }
 };
+
+// INICIO CAMBIO CHAT SUBASTA (AUTH OPCIONAL LECTURA)
+export const optionalAuth = async (req, _res, next) => {
+  const authHeader = req.headers.authorization;
+  if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    req.user = null;
+    return next();
+  }
+  const token = authHeader.split(" ")[1];
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET);
+    const { rows } = await pool.query(
+      "SELECT id, role, status, is_superadmin, nombre, username, email FROM users WHERE id = $1",
+      [decoded.id]
+    );
+    if (rows.length === 0) {
+      req.user = null;
+      return next();
+    }
+    const dbUser = rows[0];
+    const normalizedStatus = String(dbUser.status || "active").trim().toLowerCase();
+    const blockedStatuses = ["inactive", "suspended", "banned", "blocked", "disabled"];
+    if (normalizedStatus && blockedStatuses.includes(normalizedStatus)) {
+      req.user = null;
+      return next();
+    }
+    req.user = {
+      ...decoded,
+      role: dbUser.role,
+      status: dbUser.status,
+      isSuperadmin: dbUser.is_superadmin,
+      nombre: dbUser.nombre,
+      username: dbUser.username,
+      email: dbUser.email,
+    };
+  } catch {
+    req.user = null;
+  }
+  return next();
+};
+// FIN CAMBIO CHAT SUBASTA (AUTH OPCIONAL LECTURA)
