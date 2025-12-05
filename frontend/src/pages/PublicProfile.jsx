@@ -108,11 +108,11 @@ export default function PublicProfile() {
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold text-slate-900">Publicaci?nes activas</h2>
+          <h2 className="text-xl font-semibold text-slate-900">Publicaciónes activas</h2>
           <span className="text-sm text-slate-500">{listings.length} artículos</span>
         </div>
         {listings.length === 0 ? (
-          <p className="text-slate-500 text-sm">Este usuario no tiene publicaci?nes activas.</p>
+          <p className="text-slate-500 text-sm">Este usuario no tiene publicaciónes activas.</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {listings.map((listing) => (

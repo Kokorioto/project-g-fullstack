@@ -4,12 +4,12 @@ import { createWebpayTransaction } from "../services/webpayPlus.js";
 import { finalizeIdempotency } from "../middleware/idempotency.js";
 
 const plans = [
-  { id: "free", title: "Plan Gratuito", price_clp: 0, perks: ["Publicaci?nes básicas", "Acceso a subastas públicas"] },
+  { id: "free", title: "Plan Gratuito", price_clp: 0, perks: ["Publicaciónes básicas", "Acceso a subastas públicas"] },
   {
     id: "pro",
     title: "Plan Pro",
     price_clp: 5000,
-    perks: ["Publicaci?nes ilimitadas", "Prioridad en soporte", "Subastas privadas y herramientas avanzadas"],
+    perks: ["Publicaciónes ilimitadas", "Prioridad en soporte", "Subastas privadas y herramientas avanzadas"],
   },
 ];
 

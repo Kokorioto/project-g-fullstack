@@ -85,11 +85,11 @@ async function joinAuction(ws, { auctionId, role }) {
   ws.auctionId = auctionId;
   if (role === "host") {
     room.host = ws;
-    // Notificar a espectadores que llegÃ³ host
+    // Notificar a espectadores que llega host
     room.viewers.forEach((viewerWs) => send(viewerWs, { type: "auction:host_ready", auctionId }));
   } else {
     room.viewers.set(String(ws.userId), ws);
-    // Notificar al host que llegÃ³ un viewer
+    // Notificar al host que llega un viewer
     if (room.host) {
       send(room.host, { type: "auction:viewer_joined", auctionId, viewerId: ws.userId });
     }
@@ -196,7 +196,7 @@ async function handleChat(ws, msg = {}) {
       [auctionId, ws.userId || null, ws.displayName || null, payload.message]
     );
   } catch {
-    // si falla la inserciÃ³n, igual emitimos el mensaje en vivo
+    // si falla la insercion, igual emitimos el mensaje en vivo
   }
   broadcastAuction(auctionId, payload);
 }

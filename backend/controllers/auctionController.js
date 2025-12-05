@@ -598,7 +598,7 @@ export async function placeBid(req, res, next) {
 
       await pool.query("ROLLBACK");
 
-      return res.status(409).json({ message: `La puja mÃÂ­nima actual es ${minBid}` });
+      return res.status(409).json({ message: `La puja mi­nima actual es ${minBid}` });
 
     }
 
@@ -927,7 +927,7 @@ export async function closeAuction(req, res, next) {
 
           : "Subasta finalizada";
 
-      // Insertar listing reutilizando el modelo de catÃÂ¯ÃÂ¿ÃÂ½logo; si no existe thumbnail_url, cae al intento sin ella.
+      // Insertar listing reutilizando el modelo de catalogo; si no existe thumbnail_url, cae al intento sin ella.
 
       const listingAttempts = [
 
@@ -985,7 +985,7 @@ export async function closeAuction(req, res, next) {
 
 
 
-      // Ajustar fee_pct para reflejar comisiÃÂ¯ÃÂ¿ÃÂ½n+IVA (5% + 19% IVA sobre comisiÃÂ¯ÃÂ¿ÃÂ½n ~= 5.95%)
+      // Ajustar fee_pct para reflejar comision+IVA (5% + 19% IVA sobre comision ~= 5.95%)
 
       // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
       const feePct = 5;
@@ -1135,7 +1135,7 @@ export async function closeAuction(req, res, next) {
 
     } catch {}
 
-    // Devuelve 409 o 400 segÃÂ¯ÃÂ¿ÃÂ½n corresponda para evitar 500 genÃÂ¯ÃÂ¿ÃÂ½ÃÂ¯ÃÂ¿ÃÂ½rico
+    // Devuelve 409 o 400 segun corresponda para evitar 500 generico
 
     if (err?.status) return res.status(err.status).json({ message: err.message || "No se pudo cerrar la subasta" });
 
@@ -1205,7 +1205,7 @@ export async function closeAuction(req, res, next) {
 
   });
 
-  // Responder con el estado final + orden si se generÃÂ¯ÃÂ¿ÃÂ½ÃÂ¯ÃÂ¿ÃÂ½
+  // Responder con el estado final + orden si se genera
 
   const response = { auction: mapAuctionRow(closedAuctionRow || auction) };
 
