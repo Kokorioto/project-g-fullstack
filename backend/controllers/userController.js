@@ -105,12 +105,12 @@ export const registerUser = async (req, res) => {
   try {
     const existing = await pool.query("SELECT 1 FROM users WHERE email = $1", [normalizedEmail]);
     if (existing.rows.length > 0) {
-      return res.status(409).json({ message: "Este correo ya estÃ¡ registrado" });
+      return res.status(409).json({ message: "Este correo ya esta registrado" });
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
 
-    // Generar username Ãºnico basado en nombre o email
+    // Generar username unico basado en nombre o email
     let base = (nombre || email.split("@")[0])
       .toString()
       .trim()
@@ -154,7 +154,7 @@ export const registerUser = async (req, res) => {
   }
 };
 
-// Iniciar sesiÃ³n
+// Iniciar sesion
 export const loginUser = async (req, res) => {
   const { email, password } = req.body;
   const normalizedEmail = (email || "").trim().toLowerCase();
@@ -183,7 +183,7 @@ export const loginUser = async (req, res) => {
     const isMatch = await bcrypt.compare(password, user.password_hash);
 
     if (!isMatch) {
-      return res.status(401).json({ message: "ContraseÃ±a incorrecta" });
+      return res.status(401).json({ message: "Contraseña incorrecta" });
     }
 
     const token = jwt.sign(
@@ -197,7 +197,7 @@ export const loginUser = async (req, res) => {
       token,
     });
   } catch (err) {
-    console.error("Error al iniciar sesiÃ³n:", err);
+    console.error("Error al iniciar sesion:", err);
     res.status(500).json({ message: "Error del servidor" });
   }
 };
@@ -234,8 +234,8 @@ export const getMyVerificationStatus = async (req, res) => {
     );
     return res.json({ isVerified: users[0].is_verified, lastRequest: requests[0] || null });
   } catch (e) {
-    console.error("Error en estado de verificaciÃ³n", e);
-    return res.status(500).json({ message: "No se pudo obtener verificaciÃ³n" });
+    console.error("Error en estado de verificacion", e);
+    return res.status(500).json({ message: "No se pudo obtener verificacion" });
   }
 };
 
@@ -255,8 +255,8 @@ export const requestVerification = async (req, res) => {
     );
     return res.status(201).json(rows[0]);
   } catch (e) {
-    console.error("Error solicitando verificaciÃ³n", e);
-    return res.status(500).json({ message: "No se pudo solicitar verificaciÃ³n" });
+    console.error("Error solicitando verificacion", e);
+    return res.status(500).json({ message: "No se pudo solicitar verificacion" });
   }
 };
 
@@ -324,7 +324,7 @@ export const getPublicProfile = async (req, res) => {
       reviews,
     });
   } catch (err) {
-    console.error("Error al cargar perfil pÃºblico", err);
+    console.error("Error al cargar perfil publico", err);
     return res.status(500).json({ message: "No se pudo cargar el perfil" });
   }
 };
@@ -386,7 +386,7 @@ export const getFinancialProfile = async (req, res) => {
     });
   } catch (err) {
     console.error('Error obteniendo finanzas', err);
-    return res.status(500).json({ message: 'No se pudo obtener la informaciÃ³n financiera' });
+    return res.status(500).json({ message: 'No se pudo obtener la informacion financiera' });
   }
 };
 

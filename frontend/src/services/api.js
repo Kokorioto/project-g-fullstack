@@ -23,14 +23,14 @@ apiClient.interceptors.request.use((config) => {
       config.headers.Authorization = `Bearer ${token}`;
     }
   } catch (error) {
-    console.warn("No se pudo parsear la sesiÃ³n almacenada", error);
+    console.warn("No se pudo parsear la sesion almacenada", error);
   }
 
   return config;
 });
 
-// Opcional: si el token es invÃ¡lido/expira, limpiar sesiÃ³n para forzar login
-// Nota: no limpiamos la sesiÃ³n automÃ¡ticamente en 401/403 para evitar
+// Opcional: si el token es invalido/expira, limpiar sesion para forzar login
+// Nota: no limpiamos la sesion automaticamente en 401/403 para evitar
 // desconectar al usuario por errores transitorios. El manejo se hace en UI.
 
 export const login = (data) => apiClient.post("/users/login", data);
@@ -82,7 +82,7 @@ export const deleteProduct = (id) => apiClient.delete(`/products/${id}`);
 export const listMySales = () => apiClient.get("/orders/sales");
 
 // New Orders API (escrow)
-// Preferir listing_id. Acepta tambiÃ©n objeto producto con {listingId}
+// Preferir listing_id. Acepta tambien objeto producto con {listingId}
 export const createOrder = (arg) => {
   if (typeof arg === 'object' && arg && arg.listingId) {
     const payload = { listing_id: arg.listingId };
