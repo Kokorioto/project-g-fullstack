@@ -1,4 +1,4 @@
-ï»¿import { pool } from "../config/db.js";
+import { pool } from "../config/db.js";
 
 import { logAudit } from "../utils/audit.js";
 

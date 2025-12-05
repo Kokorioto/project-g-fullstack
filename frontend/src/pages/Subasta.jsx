@@ -31,6 +31,15 @@ const defaultSetup = {
 const CHAT_HISTORY_PREFIX = "auction-chat-history-";
 const STREAM_STATE_KEY = "auction-stream-state";
 
+// RESTAURAR ENMASCARAMIENTO USUARIO EN PUJAS
+const maskIdentity = (value = "") => {
+  const raw = String(value || "").trim();
+  if (!raw) return "##";
+  const visible = raw.slice(0, 2);
+  const masked = "#".repeat(Math.max(raw.length - 2, 2));
+  return `${visible}${masked}`;
+};
+
 const adaptAuction = (raw) => {
   if (!raw) return null;
   return {
@@ -52,6 +61,13 @@ const adaptAuction = (raw) => {
           ...b,
           timestamp: b.timestamp ? new Date(b.timestamp) : new Date(),
           amount: Number(b.amount ?? 0),
+          bidderId: b.bidder_id || b.bidderId || b.userId || null,
+          bidderMasked:
+            b.bidder_masked ||
+            maskIdentity(b.bidder || b.bidder_name || b.user || b.user_name || b.username || "Participante"),
+          bidder:
+            b.bidder_masked ||
+            maskIdentity(b.bidder || b.bidder_name || b.user || b.user_name || b.username || "Participante"),
         }))
       : [],
   };
@@ -399,6 +415,16 @@ export default function Subasta() {
             case "auction:bid": {
               if (msg.auctionId && currentAuction?.id && msg.auctionId !== currentAuction.id) break;
               const bidPayload = msg.bid || {};
+              const rawName =
+                bidPayload.bidder_masked ||
+                msg.bidder_masked ||
+                bidPayload.bidder ||
+                bidPayload.bidder_name ||
+                msg.bidder ||
+                msg.bidder_name ||
+                msg.user ||
+                "Participante";
+              const bidderMasked = bidPayload.bidder_masked || msg.bidder_masked || maskIdentity(rawName);
               const amount = Number(
                 msg.current_bid ??
                   msg.amount ??
@@ -411,22 +437,16 @@ export default function Subasta() {
                   ? {
                       ...prev,
                       currentBid: amount,
-                      bids: [
-                        {
-                          id: msg.id || msg.bid_id || bidPayload.id || Date.now(),
-                          bidder:
-                            bidPayload.bidder_name ||
-                            msg.bidder_name ||
-                            bidPayload.bidder ||
-                            msg.bidder ||
-                            bidPayload.user ||
-                            msg.user ||
-                            "Participante",
-                          bidderId: bidPayload.bidder_id || msg.bidder_id || msg.userId || null,
-                          amount,
-                          timestamp: msg.timestamp ? new Date(msg.timestamp) : new Date(),
-                        },
-                        ...(prev.bids || []),
+                        bids: [
+                          {
+                            id: msg.id || msg.bid_id || bidPayload.id || Date.now(),
+                            bidder: bidderMasked,
+                            bidderMasked,
+                            bidderId: bidPayload.bidder_id || msg.bidder_id || msg.userId || null,
+                            amount,
+                            timestamp: msg.timestamp ? new Date(msg.timestamp) : new Date(),
+                          },
+                          ...(prev.bids || []),
                       ].slice(0, 20),
                     }
                   : prev
@@ -763,7 +783,9 @@ export default function Subasta() {
               bids: [
                 {
                   id: Date.now(),
-                  bidder: viewerName,
+                  // RESTAURAR ENMASCARAMIENTO USUARIO EN PUJAS
+                  bidder: maskIdentity(viewerName),
+                  bidderMasked: maskIdentity(viewerName),
                   bidderId: viewerId,
                   amount: parsed,
                   timestamp: new Date(),
@@ -1023,17 +1045,19 @@ export default function Subasta() {
                 ) : (
                   <ul className="space-y-2">
                     {auction.bids.map((bid, idx) => (
-                      <li
-                        key={`${bid.id || idx}`}
-                        className="flex items-center justify-between rounded-2xl border border-slate-100 px-4 py-2 text-sm"
-                      >
-                        <div>
-                          <p className="font-semibold text-slate-900">{bid.bidder || bid.bidder_name}</p>
-                          <p className="text-xs text-slate-400">
-                            {bid.timestamp instanceof Date
-                              ? bid.timestamp.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })
-                              : ""}
-                          </p>
+                        <li
+                          key={`${bid.id || idx}`}
+                          className="flex items-center justify-between rounded-2xl border border-slate-100 px-4 py-2 text-sm"
+                        >
+                          <div>
+                            <p className="font-semibold text-slate-900">
+                              {bid.bidderMasked || bid.bidder || bid.bidder_name || "Participante"}
+                            </p>
+                            <p className="text-xs text-slate-400">
+                              {bid.timestamp instanceof Date
+                                ? bid.timestamp.toLocaleTimeString("es-CL", { hour: "2-digit", minute: "2-digit" })
+                                : ""}
+                            </p>
                         </div>
                         <p className="text-base font-semibold text-slate-900">{currencyFormatter.format(bid.amount)}</p>
                       </li>
