@@ -5,7 +5,7 @@ import { notify } from "../services/notifications.js";
 import { notifyUsers } from "../services/ws.js";
 import { insertSystemMessage } from "../services/orderMessages.js";
 import { withFeeBreakdown } from "../utils/pricing.js";
-import { creditPlatform, debitPlatform } from "../services/platformWalletService.js";
+import { debitPlatform } from "../services/platformWalletService.js";
 import { releaseToSeller } from "../services/orderPayoutService.js";
 
 const ALLOWED_OPEN_STATUSES = new Set(["PAID_HELD", "DELIVERY_IN_PROGRESS", "DELIVERED_BY_SELLER"]);
@@ -229,10 +229,16 @@ export async function resolveDispute(req, res, next) {
       );
     }
 
-    const amounts = withFeeBreakdown(o);
+    const amounts = withFeeBreakdown(o) || {};
     const buyerTotal = Number(o.buyer_total ?? amounts?.buyer_total ?? amounts?.total ?? o.total_clp ?? 0);
-    const sellerAmount = Number(o.seller_amount ?? amounts?.seller_amount ?? amounts?.base_amount ?? 0);
-    const commissionTotal = Number(amounts?.commission_fee ?? 0) + Number(amounts?.commission_vat ?? 0);
+    const sellerAmount = Number(
+      o.seller_net_amount ??
+        amounts?.seller_net_amount ??
+        o.seller_amount ??
+        amounts?.seller_amount ??
+        amounts?.base_amount ??
+        0
+    );
     const updatedDispute = await client.query(
       `UPDATE disputes
        SET status=$2, resolution=$3, updated_at=now()

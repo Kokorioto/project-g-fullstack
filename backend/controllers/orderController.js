@@ -6,7 +6,7 @@ import { notifyUsers } from "../services/ws.js";
 import { toPublicUrl } from "../utils/uploads.js";
 import { createDispute } from "./disputeController.js";
 import { insertSystemMessage } from "../services/orderMessages.js";
-import { computeOrderAmounts, withFeeBreakdown } from "../utils/pricing.js";
+import { calculateOrderPricing, withFeeBreakdown } from "../utils/pricing.js";
 import { releaseToSeller } from "../services/orderPayoutService.js";
 
 const AUTO_CONFIRM_DEFAULT_HOURS = Number(process.env.ORDER_AUTO_CONFIRM_HOURS || 24);
@@ -57,7 +57,7 @@ export async function createOrder(req, res, next) {
       throw Object.assign(new Error("No hay stock suficiente"), { status: 409 });
     }
     const price = Number(price_clp);
-    const totals = computeOrderAmounts(price, requestedQty);
+    const totals = calculateOrderPricing(price, requestedQty);
     const { rows } = await client.query(
       `INSERT INTO orders(
          listing_id,
@@ -66,13 +66,19 @@ export async function createOrder(req, res, next) {
          unit_price_clp,
          quantity,
          price_base,
-         commission_fee,
-         commission_vat,
+         buyer_fee,
+         buyer_fee_vat,
+         seller_fee,
+         seller_fee_vat,
+         payment_gateway_fee,
          buyer_total,
          seller_amount,
+         seller_net_amount,
+         commission_fee,
+         commission_vat,
          status
        )
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'CREATED') RETURNING *`,
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,'CREATED') RETURNING *`,
       [
         id,
         buyerId,
@@ -80,10 +86,16 @@ export async function createOrder(req, res, next) {
         price,
         requestedQty,
         totals.price_base,
+        totals.buyer_fee,
+        totals.buyer_fee_vat,
+        totals.seller_fee,
+        totals.seller_fee_vat,
+        totals.payment_gateway_fee,
+        totals.buyer_total,
+        totals.seller_net_amount,
+        totals.seller_net_amount,
         totals.commission_fee,
         totals.commission_vat,
-        totals.buyer_total,
-        totals.seller_amount,
       ]
     );
     if (stock != null && Number(stock) >= 0) {
@@ -471,20 +483,36 @@ export async function getOrderDetail(req, res, next) {
       category: o.listing_category,
     };
 
-    const fee_breakdown = withFeeBreakdown(o);
+    const fee_breakdown = withFeeBreakdown(o) || {};
     const buyer_total = fee_breakdown?.buyer_total ?? fee_breakdown?.total ?? o.total_clp ?? null;
     const price_base = fee_breakdown?.price_base ?? o.price_base ?? null;
-    const commission_fee = fee_breakdown?.commission_fee ?? o.commission_fee ?? null;
-    const commission_vat = fee_breakdown?.commission_vat ?? o.commission_vat ?? null;
-    const seller_amount = fee_breakdown?.seller_amount ?? o.seller_amount ?? fee_breakdown?.base_amount ?? null;
+    const buyer_fee = fee_breakdown?.buyer_fee ?? o.buyer_fee ?? fee_breakdown?.commission_fee ?? o.commission_fee ?? null;
+    const buyer_fee_vat =
+      fee_breakdown?.buyer_fee_vat ?? o.buyer_fee_vat ?? fee_breakdown?.commission_vat ?? o.commission_vat ?? null;
+    const seller_fee = fee_breakdown?.seller_fee ?? o.seller_fee ?? null;
+    const seller_fee_vat = fee_breakdown?.seller_fee_vat ?? o.seller_fee_vat ?? null;
+    const payment_gateway_fee = fee_breakdown?.payment_gateway_fee ?? o.payment_gateway_fee ?? null;
+    const seller_net_amount =
+      fee_breakdown?.seller_net_amount ??
+      o.seller_net_amount ??
+      fee_breakdown?.seller_amount ??
+      o.seller_amount ??
+      fee_breakdown?.base_amount ??
+      null;
 
     return res.json({
       ...o,
       price_base,
-      commission_fee,
-      commission_vat,
+      buyer_fee,
+      buyer_fee_vat,
+      seller_fee,
+      seller_fee_vat,
+      payment_gateway_fee,
+      commission_fee: buyer_fee,
+      commission_vat: buyer_fee_vat,
       buyer_total,
-      seller_amount,
+      seller_net_amount,
+      seller_amount: seller_net_amount,
       total_clp: buyer_total,
       fee_breakdown,
       delivery_payload: canViewEvidence ? o.delivery_payload : null,

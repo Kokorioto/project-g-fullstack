@@ -3,6 +3,7 @@ import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
 import { useShop } from "../context/ShopContext";
 import NotificationBell from "./NotificationBell.jsx";
+import { ENABLE_PURCHASE_ORDERS } from "../config/features.js";
 
 const linkStyle = ({ isActive }) =>
   [
@@ -121,8 +122,8 @@ export default function Navbar() {
   ];
 
   const toolsLinks = [
-    { to: "/buy-orders", label: "Órdenes de compra" },
-    { to: "/publicar", label: "Publicar un artículo" },
+    ...(ENABLE_PURCHASE_ORDERS ? [{ to: "/buy-orders", label: "Ordenes de compra" }] : []),
+    { to: "/publicar", label: "Publicar un articulo" },
     { to: "/finanzas", label: "Finanzas y retiros" },
     { to: "/perfil", label: "Perfil y seguridad" },
     { to: "/planes", label: "Planes" },
