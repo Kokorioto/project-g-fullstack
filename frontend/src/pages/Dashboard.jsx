@@ -51,10 +51,18 @@ export default function Dashboard() {
     return sales.filter((s) => s.status === salesStatus);
   }, [sales, salesStatus]);
 
-  const totalRevenue = useMemo(
-    () => filteredSales.reduce((sum, s) => sum + Number(s.total_clp || 0), 0),
-    [filteredSales]
-  );
+  const totalRevenue = useMemo(() => {
+    return filteredSales.reduce((sum, s) => {
+      const net =
+        s.seller_net_amount ??
+        s.seller_amount ??
+        s.price_base ??
+        s.total_clp ??
+        s.total ??
+        0;
+      return sum + Number(net || 0);
+    }, 0);
+  }, [filteredSales]);
 
   const userBalance = useMemo(() => {
     if (!user) return 0;
@@ -225,7 +233,7 @@ export default function Dashboard() {
               <option value="paid">Pagadas</option>
             </select>
             <div className="text-sm text-slate-600">
-              Total: <span className="font-semibold text-slate-900">{totalRevenue.toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}</span>
+              Total neto: <span className="font-semibold text-slate-900">{totalRevenue.toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}</span>
             </div>
           </div>
         </div>
@@ -243,7 +251,7 @@ export default function Dashboard() {
                   <th className="px-4 py-3">Comprador</th>
                   <th className="px-4 py-3">Cant.</th>
                   <th className="px-4 py-3">Unitario</th>
-                  <th className="px-4 py-3">Total</th>
+                  <th className="px-4 py-3">Montos</th>
                   <th className="px-4 py-3">Estado</th>
                 </tr>
               </thead>
@@ -266,7 +274,25 @@ export default function Dashboard() {
                     </td>
                     <td className="px-4 py-3">{s.quantity}</td>
                     <td className="px-4 py-3">{Number(s.unit_price_clp || 0).toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}</td>
-                    <td className="px-4 py-3 font-semibold">{Number(s.total_clp || 0).toLocaleString("es-CL", { style: "currency", currency: "CLP", minimumFractionDigits: 0 })}</td>
+                    <td className="px-4 py-3 font-semibold">
+                      <div className="text-slate-900">
+                        {currencyFormatter.format(
+                          Number(
+                            s.seller_net_amount ??
+                              s.seller_amount ??
+                              s.price_base ??
+                              s.total_clp ??
+                              s.total ??
+                              0
+                          )
+                        )}{" "}
+                        <span className="text-xs font-normal text-slate-500">neto vendedor</span>
+                      </div>
+                      <div className="text-xs text-slate-500">
+                        Comprador paga{" "}
+                        {currencyFormatter.format(Number(s.buyer_total ?? s.total_clp ?? s.total ?? 0))}
+                      </div>
+                    </td>
                     <td className="px-4 py-3">
                       <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-semibold ${s.status === 'paid' ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700'}`}>
                         {s.status === 'paid' ? 'Pagada' : s.status}

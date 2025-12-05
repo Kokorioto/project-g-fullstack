@@ -1,5 +1,5 @@
 import { withFeeBreakdown } from "../utils/pricing.js";
-import { creditPlatform, debitPlatform } from "./platformWalletService.js";
+import { debitPlatform } from "./platformWalletService.js";
 
 export async function releaseToSeller({
   client,
@@ -7,12 +7,24 @@ export async function releaseToSeller({
   actorId,
   status = "RELEASED",
   walletTxType = "RELEASE_PAYOUT",
-  sellerNote = "Liberación de pago",
+  sellerNote = "Liberacion de pago",
   confirmationFlag = null,
 }) {
-  const amounts = withFeeBreakdown(order);
-  const sellerAmount = Number(order.seller_amount ?? amounts?.seller_amount ?? amounts?.base_amount ?? 0);
-  const commissionTotal = Number(amounts?.commission_fee ?? 0) + Number(amounts?.commission_vat ?? 0);
+  const amounts = withFeeBreakdown(order) || {};
+  const sellerNetAmount = Number(
+    order.seller_net_amount ??
+      order.seller_amount ??
+      amounts?.seller_net_amount ??
+      amounts?.seller_amount ??
+      amounts?.base_amount ??
+      0
+  );
+  const platformFees =
+    Number(amounts?.buyer_fee ?? amounts?.commission_fee ?? 0) +
+    Number(amounts?.buyer_fee_vat ?? amounts?.commission_vat ?? 0) +
+    Number(amounts?.seller_fee ?? 0) +
+    Number(amounts?.seller_fee_vat ?? 0) +
+    Number(amounts?.payment_gateway_fee ?? 0);
 
   const params = [order.id, status, actorId];
   const updateQuery =
@@ -37,35 +49,26 @@ export async function releaseToSeller({
   const { rows: updatedRows } = await client.query(updateQuery, params);
   const updatedOrder = updatedRows[0];
 
-  if (sellerAmount > 0) {
+  if (sellerNetAmount > 0) {
     await client.query(
       `UPDATE users SET wallet_balance_clp = wallet_balance_clp + $1, updated_at=now() WHERE id=$2`,
-      [sellerAmount, order.seller_id]
+      [sellerNetAmount, order.seller_id]
     );
     await client.query(
       `INSERT INTO wallet_transactions (user_id, type, amount_clp, reference, note)
        VALUES ($1,$2,$3,$4,$5)`,
-      [order.seller_id, walletTxType, sellerAmount, order.id, sellerNote]
+      [order.seller_id, walletTxType, sellerNetAmount, order.id, sellerNote]
     );
     await debitPlatform({
       client,
-      amount: sellerAmount,
+      amount: sellerNetAmount,
       type: "PLATFORM_PAYOUT_SELLER",
       reference: `order:${order.id}`,
       note: sellerNote,
     });
-    if (commissionTotal > 0) {
-      await creditPlatform({
-        client,
-        amount: commissionTotal,
-        type: "PLATFORM_PLATFORM_FEE",
-        reference: `order:${order.id}`,
-        note: "Comisión plataforma",
-      });
-    }
   }
 
-  return { updatedOrder, sellerAmount, commissionTotal };
+  return { updatedOrder, sellerAmount: sellerNetAmount, sellerNetAmount, platformFees };
 }
 
 export default { releaseToSeller };

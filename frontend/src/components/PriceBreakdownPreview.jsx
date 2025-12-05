@@ -1,4 +1,10 @@
 import React, { useMemo } from "react";
+import {
+  calculateOrderPricing,
+  COMMISSION_RATE,
+  VAT_RATE,
+  PAYMENT_GATEWAY_RATE,
+} from "../utils/pricing";
 
 const currencyFormatter = new Intl.NumberFormat("es-CL", {
   style: "currency",
@@ -7,29 +13,31 @@ const currencyFormatter = new Intl.NumberFormat("es-CL", {
 });
 
 export default function PriceBreakdownPreview({ priceBase = 0, className = "" }) {
-  const breakdown = useMemo(() => {
-    const base = Math.max(0, Number(priceBase) || 0);
-    const commission = Math.round(base * 0.05);
-    const commissionVat = Math.round(commission * 0.19);
-    const estimatedTotal = base + commission + commissionVat;
-    return { base, commission, commissionVat, estimatedTotal };
-  }, [priceBase]);
+  const breakdown = useMemo(() => calculateOrderPricing(priceBase, 1), [priceBase]);
 
   return (
     <div
       className={`space-y-1 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-[11px] text-slate-600 ${className}`}
     >
       <div className="flex justify-between">
-        <span>Comisión 5%</span>
-        <span>{currencyFormatter.format(breakdown.commission)}</span>
+        <span>Precio base</span>
+        <span>{currencyFormatter.format(breakdown.basePrice)}</span>
       </div>
       <div className="flex justify-between">
-        <span>IVA 19% (sobre comisión)</span>
-        <span>{currencyFormatter.format(breakdown.commissionVat)}</span>
+        <span>Comisión comprador ({Math.round(COMMISSION_RATE * 100)}%)</span>
+        <span>{currencyFormatter.format(breakdown.buyerFee)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span>IVA {Math.round(VAT_RATE * 100)}% (solo sobre comisión)</span>
+        <span>{currencyFormatter.format(breakdown.buyerFeeVat)}</span>
+      </div>
+      <div className="flex justify-between">
+        <span>Cargo Webpay {Math.round(PAYMENT_GATEWAY_RATE * 100)}%</span>
+        <span>{currencyFormatter.format(breakdown.paymentGatewayFee)}</span>
       </div>
       <div className="flex justify-between border-t border-slate-200 pt-1 font-semibold text-slate-900">
-        <span>Total estimado</span>
-        <span>{currencyFormatter.format(breakdown.estimatedTotal)}</span>
+        <span>Total comprador</span>
+        <span>{currencyFormatter.format(breakdown.buyerTotal)}</span>
       </div>
     </div>
   );

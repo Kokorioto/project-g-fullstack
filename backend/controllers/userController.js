@@ -344,8 +344,8 @@ export const getFinancialProfile = async (req, res) => {
     const { walletBalance, lockedForPayout, withdrawable } = await getWalletAndLockedForUser(userId);
     const { rows: balanceRows } = await pool.query(
       `SELECT
-         COALESCE(SUM(CASE WHEN status='RELEASED' THEN COALESCE(seller_amount, price_base, round(unit_price_clp * quantity)) ELSE 0 END),0) AS released_total,
-         COALESCE(SUM(CASE WHEN status='CONFIRMED_BY_BUYER' THEN COALESCE(seller_amount, price_base, round(unit_price_clp * quantity)) ELSE 0 END),0) AS awaiting_release
+         COALESCE(SUM(CASE WHEN status='RELEASED' THEN COALESCE(seller_net_amount, seller_amount, price_base, round(unit_price_clp * quantity)) ELSE 0 END),0) AS released_total,
+         COALESCE(SUM(CASE WHEN status='CONFIRMED_BY_BUYER' THEN COALESCE(seller_net_amount, seller_amount, price_base, round(unit_price_clp * quantity)) ELSE 0 END),0) AS awaiting_release
        FROM orders WHERE seller_id=$1`,
       [userId]
     );

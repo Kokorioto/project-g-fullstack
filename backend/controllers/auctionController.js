@@ -7,11 +7,10 @@ import { notifyAuction, notifyUsers, cacheAuctionChatMessage } from "../services
 import { notify } from "../services/notifications.js";
 
 import { insertSystemMessage } from "../services/orderMessages.js";
+import { creditPlatform } from "../services/platformWalletService.js";
 
 // INICIO CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA
-
-import { computeOrderAmounts } from "../utils/pricing.js";
-
+import { calculateOrderPricing } from "../utils/pricing.js";
 // FIN CAMBIO INTEGRACION SUBASTA -> COMPRA/VENTA
 
 
@@ -846,7 +845,7 @@ export async function closeAuction(req, res, next) {
 
     const winnerAmount = winner ? Number(winner.amount) : null;
 
-    totals = winnerAmount ? computeOrderAmounts(winnerAmount, 1) : null;
+    totals = winnerAmount ? calculateOrderPricing(winnerAmount, 1) : null;
 
     hasWinner = Boolean(winner && winnerAmount && winner.bidder_id);
 
@@ -884,10 +883,8 @@ export async function closeAuction(req, res, next) {
 
     if (hasWinner) {
 
-      totals = totals || computeOrderAmounts(winnerAmount, 1);
-      // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
-      const commissionHold = Math.round((winnerAmount || 0) * 0.05);
-      holdAmount = (totals?.total || winnerAmount || 0) + commissionHold;
+      totals = totals || calculateOrderPricing(winnerAmount, 1);
+      holdAmount = totals?.buyer_total ?? totals?.total ?? winnerAmount ?? 0;
 
 
 
@@ -989,19 +986,40 @@ export async function closeAuction(req, res, next) {
 
       // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
       const feePct = 5;
+      const pricing = totals || calculateOrderPricing(winnerAmount, 1);
 
       const orderAttempts = [
 
         {
 
-          sql: `INSERT INTO orders(listing_id, buyer_id, seller_id, quantity, unit_price_clp, status, auction_id, fee_pct)
-
-                VALUES ($1,$2,$3,1,$4,'PAID_HELD',$5,$6)
-
+          sql: `INSERT INTO orders(
+                  listing_id, buyer_id, seller_id, quantity, unit_price_clp,
+                  price_base, buyer_fee, buyer_fee_vat, seller_fee, seller_fee_vat,
+                  payment_gateway_fee, buyer_total, seller_amount, seller_net_amount,
+                  commission_fee, commission_vat, status, auction_id, fee_pct
+                )
+                VALUES ($1,$2,$3,1,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,'PAID_HELD',$16,$17)
                 RETURNING *`,
 
-          // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
-          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, auctionId, 5],
+          params: [
+            listingId,
+            winner.bidder_id,
+            auction.host_id,
+            winnerAmount,
+            pricing.price_base,
+            pricing.buyer_fee,
+            pricing.buyer_fee_vat,
+            pricing.seller_fee,
+            pricing.seller_fee_vat,
+            pricing.payment_gateway_fee,
+            pricing.buyer_total,
+            pricing.seller_net_amount,
+            pricing.seller_net_amount,
+            pricing.commission_fee,
+            pricing.commission_vat,
+            auctionId,
+            feePct,
+          ],
 
         },
 
@@ -1009,11 +1027,34 @@ export async function closeAuction(req, res, next) {
 
           // Fallback si la columna auction_id no existe en la BD
 
+          sql: `INSERT INTO orders(
+                  listing_id, buyer_id, seller_id, quantity, unit_price_clp,
+                  price_base, commission_fee, commission_vat, buyer_total, seller_amount,
+                  status, fee_pct
+                )
+                VALUES ($1,$2,$3,1,$4,$5,$6,$7,$8,$9,'PAID_HELD',$10)
+                RETURNING *`,
+          params: [
+            listingId,
+            winner.bidder_id,
+            auction.host_id,
+            winnerAmount,
+            pricing.price_base,
+            pricing.buyer_fee,
+            pricing.buyer_fee_vat,
+            pricing.buyer_total,
+            pricing.seller_net_amount,
+            feePct,
+          ],
+
+        },
+
+        {
+
           sql: `INSERT INTO orders(listing_id, buyer_id, seller_id, quantity, unit_price_clp, status, fee_pct)
                 VALUES ($1,$2,$3,1,$4,'PAID_HELD',$5)
                 RETURNING *`,
-          // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
-          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, 5],
+          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, feePct],
 
         },
 
@@ -1053,9 +1094,14 @@ export async function closeAuction(req, res, next) {
 
       createdOrder = orderRow;
 
-      const orderTotal = createdOrder?.total_clp != null ? Number(createdOrder.total_clp) : totals.total;
+      const orderTotal =
+        createdOrder?.buyer_total != null
+          ? Number(createdOrder.buyer_total)
+          : createdOrder?.total_clp != null
+          ? Number(createdOrder.total_clp)
+          : totals?.buyer_total ?? totals?.total ?? 0;
 
-      holdAmount = Math.max(holdAmount || 0, orderTotal || 0);
+      holdAmount = Math.max(holdAmount || 0, Number(orderTotal) || 0);
 
 
 
@@ -1096,6 +1142,14 @@ export async function closeAuction(req, res, next) {
         [winner.bidder_id, holdAmount, createdOrder.id, `Retencion subasta ${auctionId}`]
 
       );
+
+      await creditPlatform({
+        client,
+        amount: holdAmount,
+        type: "PLATFORM_ORDER_CHARGE",
+        reference: `order:${createdOrder.id}`,
+        note: "Retencion por subasta",
+      });
 
 
 

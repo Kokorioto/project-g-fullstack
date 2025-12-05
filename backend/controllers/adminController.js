@@ -450,18 +450,24 @@ export async function adminPlatformFinanceSummary(req, res) {
       [platformId]
     );
     const agg = aggRows[0] || {};
+    const orderCharges = Number(agg.total_order_charges || 0);
+    const payouts = Math.abs(Number(agg.total_payouts_sellers || 0));
+    const refunds = Math.abs(Number(agg.total_refunds_buyers || 0));
+    const legacyPlatformFee = Number(agg.total_platform_fee || 0);
+    const derivedPlatformFee = orderCharges - payouts - refunds;
+    const platformFee = legacyPlatformFee !== 0 ? legacyPlatformFee : derivedPlatformFee;
     return res.json({
       platform_user_id: platformId,
       current_balance_clp: Number(balanceRows[0]?.wallet_balance_clp || 0),
       balance_clp: Number(balanceRows[0]?.wallet_balance_clp || 0),
       totals: {
-        order_charges: Number(agg.total_order_charges || 0),
-        total_charged_to_buyers: Number(agg.total_order_charges || 0),
-        payouts_to_sellers: Math.abs(Number(agg.total_payouts_sellers || 0)),
-        total_paid_to_sellers: Math.abs(Number(agg.total_payouts_sellers || 0)),
-        refunds_to_buyers: Math.abs(Number(agg.total_refunds_buyers || 0)),
-        total_refunded_to_buyers: Math.abs(Number(agg.total_refunds_buyers || 0)),
-        platform_fee: Number(agg.total_platform_fee || 0),
+        order_charges: orderCharges,
+        total_charged_to_buyers: orderCharges,
+        payouts_to_sellers: payouts,
+        total_paid_to_sellers: payouts,
+        refunds_to_buyers: refunds,
+        total_refunded_to_buyers: refunds,
+        platform_fee: platformFee,
       },
     });
   } catch (err) {

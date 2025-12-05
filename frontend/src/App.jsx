@@ -27,6 +27,7 @@ import RecargarSaldo from './pages/RecargarSaldo.jsx';
 import TermsAndConditions from './pages/TermsAndConditions.jsx';
 import MainLayout from './components/layout/MainLayout';
 import Home from './pages/Home.jsx';
+import { ENABLE_PURCHASE_ORDERS } from './config/features.js';
 
 export default function App() {
   const { user } = useAuth();
@@ -53,7 +54,9 @@ export default function App() {
           <Route path="/notificaciones" element={user ? <Notifications /> : <Navigate to="/login" />} />
           <Route path="/compras" element={user ? <OrdersMine /> : <Navigate to="/login" />} />
           <Route path="/ventas" element={user ? <OrdersSales /> : <Navigate to="/login" />} />
-          <Route path="/buy-orders" element={user ? <BuyOrders /> : <Navigate to="/login" />} />
+          {ENABLE_PURCHASE_ORDERS && (
+            <Route path="/buy-orders" element={user ? <BuyOrders /> : <Navigate to="/login" />} />
+          )}
           <Route path="/admin" element={isAdmin ? <AdminPanel /> : <Navigate to="/" />} />
           <Route path="/admin/disputas" element={canModerate ? <DisputesPanel /> : <Navigate to="/" />} />
           <Route path="/admin/retiros" element={isAdmin ? <AdminPayouts /> : <Navigate to="/" />} />

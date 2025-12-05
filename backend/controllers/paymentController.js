@@ -4,7 +4,7 @@ import { canTransition } from "../services/orderState.js";
 import { finalizeIdempotency } from "../middleware/idempotency.js";
 import { notify } from "../services/notifications.js";
 import { notifyUsers } from "../services/ws.js";
-import { computeOrderAmounts, withFeeBreakdown } from "../utils/pricing.js";
+import { calculateOrderPricing, withFeeBreakdown } from "../utils/pricing.js";
 import {
   createWebpayTransaction,
   commitWebpayTransaction,
@@ -99,7 +99,7 @@ async function persistPaymentStatus({
     if (isSuccessfulPayment && wasPending) {
       const fee =
         withFeeBreakdown(currentOrder) ||
-        computeOrderAmounts(
+        calculateOrderPricing(
           currentOrder.unit_price_clp || currentOrder.listing_price_clp || 0,
           currentOrder.quantity || 1
         );
@@ -198,7 +198,7 @@ export async function webpayInit(req, res, next) {
 
     const fee =
       withFeeBreakdown(o) ||
-      computeOrderAmounts(o.unit_price_clp || o.listing_price_clp || 0, o.quantity || 1);
+      calculateOrderPricing(o.unit_price_clp || o.listing_price_clp || 0, o.quantity || 1);
     const buyerTotal = Math.max(0, Math.round(fee?.buyer_total ?? fee?.total ?? 0));
 
     await pool.query(
@@ -209,27 +209,39 @@ export async function webpayInit(req, res, next) {
     );
     const needsAmountsUpdate =
       o.price_base == null ||
-      o.commission_fee == null ||
-      o.commission_vat == null ||
+      o.buyer_fee == null ||
+      o.buyer_fee_vat == null ||
+      o.seller_fee == null ||
+      o.seller_fee_vat == null ||
+      o.payment_gateway_fee == null ||
       o.buyer_total == null ||
-      o.seller_amount == null ||
+      o.seller_net_amount == null ||
       Number(o.buyer_total) !== buyerTotal;
     if (needsAmountsUpdate) {
       await pool.query(
         `UPDATE orders
          SET price_base=$2,
+             buyer_fee=$3,
+             buyer_fee_vat=$4,
+             seller_fee=$5,
+             seller_fee_vat=$6,
+             payment_gateway_fee=$7,
+             buyer_total=$8,
+             seller_amount=$9,
+             seller_net_amount=$9,
              commission_fee=$3,
-             commission_vat=$4,
-             buyer_total=$5,
-             seller_amount=$6
+             commission_vat=$4
          WHERE id=$1`,
         [
           order_id,
           fee?.price_base ?? null,
-          fee?.commission_fee ?? null,
-          fee?.commission_vat ?? null,
+          fee?.buyer_fee ?? fee?.commission_fee ?? null,
+          fee?.buyer_fee_vat ?? fee?.commission_vat ?? null,
+          fee?.seller_fee ?? null,
+          fee?.seller_fee_vat ?? null,
+          fee?.payment_gateway_fee ?? null,
           buyerTotal,
-          fee?.seller_amount ?? fee?.price_base ?? null,
+          fee?.seller_net_amount ?? fee?.seller_amount ?? fee?.price_base ?? null,
         ]
       );
     }
