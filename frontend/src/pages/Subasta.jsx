@@ -889,6 +889,12 @@ export default function Subasta() {
                     {auction.host} está compartiendo {auction.streamMode === "screen" ? "pantalla" : "cámara"} ·{" "}
                     <Countdown endsAt={auction.endsAt} />
                   </p>
+                  {auction.hostId && (
+                    <p className="text-sm font-semibold text-indigo-600">
+                      {/* CAMBIO: LINK PERFIL SUBASTADOR */}
+                      <Link to={`/perfil-publico/${auction.hostId}`}>Ver perfil del subastador</Link>
+                    </p>
+                  )}
                 </div>
                 <div className="text-right">
                   <p className="text-sm text-slate-500">Puja actual</p>

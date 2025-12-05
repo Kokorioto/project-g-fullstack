@@ -885,8 +885,9 @@ export async function closeAuction(req, res, next) {
     if (hasWinner) {
 
       totals = totals || computeOrderAmounts(winnerAmount, 1);
-
-      holdAmount = totals.total;
+      // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
+      const commissionHold = Math.round((winnerAmount || 0) * 0.05);
+      holdAmount = (totals?.total || winnerAmount || 0) + commissionHold;
 
 
 
@@ -986,7 +987,8 @@ export async function closeAuction(req, res, next) {
 
       // Ajustar fee_pct para reflejar comisiÃÂ¯ÃÂ¿ÃÂ½n+IVA (5% + 19% IVA sobre comisiÃÂ¯ÃÂ¿ÃÂ½n ~= 5.95%)
 
-      const feePct = 5.95;
+      // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
+      const feePct = 5;
 
       const orderAttempts = [
 
@@ -998,7 +1000,8 @@ export async function closeAuction(req, res, next) {
 
                 RETURNING *`,
 
-          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, auctionId, feePct],
+          // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
+          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, auctionId, 5],
 
         },
 
@@ -1007,12 +1010,10 @@ export async function closeAuction(req, res, next) {
           // Fallback si la columna auction_id no existe en la BD
 
           sql: `INSERT INTO orders(listing_id, buyer_id, seller_id, quantity, unit_price_clp, status, fee_pct)
-
                 VALUES ($1,$2,$3,1,$4,'PAID_HELD',$5)
-
                 RETURNING *`,
-
-          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, feePct],
+          // CAMBIO: DESCUENTO SALDO + COMISIÓN EN SUBASTA (5%)
+          params: [listingId, winner.bidder_id, auction.host_id, winnerAmount, 5],
 
         },
 
