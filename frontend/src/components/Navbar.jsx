@@ -1,6 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
+import { useShop } from "../context/ShopContext";
 import NotificationBell from "./NotificationBell.jsx";
 
 const linkStyle = ({ isActive }) =>
