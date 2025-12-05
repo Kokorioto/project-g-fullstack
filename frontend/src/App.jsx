@@ -24,6 +24,7 @@ import AdminPayouts from './pages/AdminPayouts.jsx';
 import Subasta from './pages/Subasta.jsx';
 import Planes from './pages/Planes.jsx';
 import RecargarSaldo from './pages/RecargarSaldo.jsx';
+import TermsAndConditions from './pages/TermsAndConditions.jsx';
 import MainLayout from './components/layout/MainLayout';
 import Home from './pages/Home.jsx';
 
@@ -62,6 +63,7 @@ export default function App() {
           <Route path="/subasta" element={<Subasta />} />
           <Route path="/planes" element={<Planes />} />
           <Route path="/recargar" element={user ? <RecargarSaldo /> : <Navigate to="/login" />} />
+          <Route path="/terminos-y-condiciones" element={<TermsAndConditions />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>
       </MainLayout>

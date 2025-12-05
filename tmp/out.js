@@ -402,11 +402,11 @@ function Subasta() {
                   bids: [
                     {
                       id: msg.id || msg.bid_id || bidPayload.id || Date.now(),
-                      // INICIO CAMBIO PUJAS ANÃ“NIMAS (ENMASCARAR USUARIO)
+                      // INICIO CAMBIO PUJAS ANONIMAS (ENMASCARAR USUARIO)
                       bidder: maskedBidder,
                       bidder_masked: maskedBidder,
                       bidder_name: bidPayload.bidder_name || msg.bidder_name || maskedBidder,
-                      // FIN CAMBIO PUJAS ANÃ“NIMAS (ENMASCARAR USUARIO)
+                      // FIN CAMBIO PUJAS ANONIMAS (ENMASCARAR USUARIO)
                       bidderId: bidPayload.bidder_id || msg.bidder_id || msg.userId || null,
                       amount,
                       timestamp: msg.timestamp ? new Date(msg.timestamp) : /* @__PURE__ */ new Date()

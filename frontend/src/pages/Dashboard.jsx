@@ -94,7 +94,7 @@ export default function Dashboard() {
     return (
       <div className="max-w-3xl mx-auto py-16 px-4 text-center">
         <h2 className="text-2xl font-semibold text-slate-900 mb-4">
-          Inicia sesión para gestionar tus publicaci?nes
+          Inicia sesión para gestionar tus publicaciónes
         </h2>
         <Link
           to="/login"

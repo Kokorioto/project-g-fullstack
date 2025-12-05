@@ -11,6 +11,10 @@ import {
   setAuctionPreview as setAuctionPreviewApi,
   startAuction as startAuctionApi,
   getAuction as getAuctionApi,
+  // INICIO CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+  listAuctionMessages,
+  sendAuctionMessage,
+  // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
 } from "../services/api";
 import apiClient from "../services/api";
 
@@ -283,6 +287,30 @@ export default function Subasta() {
     }
   };
 
+  // INICIO CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+  const loadAuctionMessages = async () => {
+    if (!auction?.id) return;
+    try {
+      const { data } = await listAuctionMessages(auction.id);
+      const normalized = Array.isArray(data)
+        ? data
+            .map((m) => ({
+              id: m.id || m.message_id || `${m.created_at || ""}-${m.sender_id || ""}`,
+              author: m.sender_name || m.author || m.user || "Participante",
+              message: m.message || m.body || "",
+              userId: m.sender_id || m.user_id || null,
+              timestamp: m.created_at ? new Date(m.created_at) : new Date(),
+            }))
+            .filter((m) => m.message)
+        : [];
+      chatIdsRef.current = new Set(normalized.map((m) => m.id));
+      setChatMessages(normalized.length ? normalized : initialChat);
+    } catch {
+      /* ignore */
+    }
+  };
+  // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+
   const loadLiveAuction = async () => {
     setLoading(true);
     try {
@@ -333,6 +361,16 @@ export default function Subasta() {
       chatIdsRef.current = new Set((chatMessages || []).map((m) => m.id));
     }
   }, [auction, isHost]);
+  // CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+  useEffect(() => {
+    if (!auction?.id) return undefined;
+    loadAuctionMessages();
+    const intervalId = setInterval(() => {
+      loadAuctionDetails(auction.id);
+      loadAuctionMessages();
+    }, 5000);
+    return () => clearInterval(intervalId);
+  }, [auction?.id]);
   useEffect(() => {
     if (!token) return;
     let stopped = false;
@@ -1156,6 +1194,8 @@ export default function Subasta() {
                     timestamp: new Date(),
                   };
                   if (auction?.id) {
+                    // Persistir mensaje igual que chat de órdenes
+                    sendAuctionMessage(auction.id, { message: msg.message }).catch(() => {});
                     sendWs({
                       type: "auction:chat",
                       auctionId: auction.id,

@@ -1,5 +1,6 @@
 import React from "react";
 import { Link, useNavigate } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import Button from "../components/ui/Button";
 import Card, { CardBody, CardTitle } from "../components/ui/Card";
 
@@ -26,6 +27,7 @@ const highlights = [
 
 export default function Home() {
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
 
   return (
     <div className="space-y-12">
@@ -55,18 +57,20 @@ export default function Home() {
                 Ver subastas en vivo
               </Button>
             </div>
-            <div className="flex flex-wrap items-center gap-3 text-sm text-indigo-100">
-              <Link to="/login" className="underline decoration-indigo-200 underline-offset-4 hover:text-white">
-                Iniciar sesion
-              </Link>
-              <span className="hidden h-4 w-px bg-white/30 sm:inline-block" aria-hidden="true" />
-              <Link
-                to="/register"
-                className="inline-flex items-center gap-2 rounded-full border border-white/25 px-3 py-1.5 font-semibold text-white hover:bg-white/10"
-              >
-                Crear cuenta
-              </Link>
-            </div>
+            {!isAuthenticated && (
+              <div className="flex flex-wrap items-center gap-3 text-sm text-indigo-100">
+                <Link to="/login" className="underline decoration-indigo-200 underline-offset-4 hover:text-white">
+                  Iniciar sesion
+                </Link>
+                <span className="hidden h-4 w-px bg-white/30 sm:inline-block" aria-hidden="true" />
+                <Link
+                  to="/register"
+                  className="inline-flex items-center gap-2 rounded-full border border-white/25 px-3 py-1.5 font-semibold text-white hover:bg-white/10"
+                >
+                  Crear cuenta
+                </Link>
+              </div>
+            )}
           </div>
           <div className="relative">
             <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-white/5 shadow-2xl backdrop-blur">
