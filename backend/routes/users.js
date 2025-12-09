@@ -7,12 +7,15 @@ import {
   getMyVerificationStatus,
   requestVerification,
   getPublicProfile,
+  getUserPresence,
+  getUsersPresence,
   getFinancialProfile,
   updateFinancialProfile,
   listMyPayoutRequests,
   requestPayout,
 } from "../controllers/userController.js";
 import { verifyToken } from "../middlewares/authMiddleware.js";
+import { updateLastSeen } from "../middlewares/updateLastSeen.js";
 
 const router = express.Router();
 
@@ -25,13 +28,17 @@ const loginLimiter = rateLimit({
 
 router.post("/register", registerUser);
 router.post("/login", loginLimiter, loginUser);
-router.get("/me", verifyToken, getMe);
-router.get("/me/verification", verifyToken, getMyVerificationStatus);
-router.post("/me/verify-request", verifyToken, requestVerification);
-router.get("/me/financial", verifyToken, getFinancialProfile);
-router.put("/me/financial", verifyToken, updateFinancialProfile);
-router.get("/me/payouts", verifyToken, listMyPayoutRequests);
-router.post("/me/payouts", verifyToken, requestPayout);
+router.get("/presence", getUsersPresence);
+router.get("/:id/presence", getUserPresence);
 router.get("/:id/public-profile", getPublicProfile);
+
+router.use(verifyToken, updateLastSeen);
+router.get("/me", getMe);
+router.get("/me/verification", getMyVerificationStatus);
+router.post("/me/verify-request", requestVerification);
+router.get("/me/financial", getFinancialProfile);
+router.put("/me/financial", updateFinancialProfile);
+router.get("/me/payouts", listMyPayoutRequests);
+router.post("/me/payouts", requestPayout);
 
 export default router;

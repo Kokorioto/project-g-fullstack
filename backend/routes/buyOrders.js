@@ -1,5 +1,6 @@
 import express from 'express';
 import { verifyToken } from '../middlewares/authMiddleware.js';
+import { updateLastSeen } from '../middlewares/updateLastSeen.js';
 import {
   createBuyOrder,
   listBuyOrders,
@@ -9,7 +10,7 @@ import {
 
 const router = express.Router();
 
-router.use(verifyToken);
+router.use(verifyToken, updateLastSeen);
 
 router.get('/', listBuyOrders);
 router.get('/mine', listMyBuyOrders);

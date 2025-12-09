@@ -38,6 +38,18 @@ export const register = (data) => apiClient.post("/users/register", data);
 export const getMe = () => apiClient.get("/users/me");
 export const getMyVerificationStatus = () => apiClient.get("/users/me/verification");
 export const requestVerification = (data) => apiClient.post("/users/me/verify-request", data);
+export const sendSupportMessage = (payload) => apiClient.post("/support/contact", payload);
+export const getUserPresence = (id) => apiClient.get(`/users/${id}/presence`);
+export const getUsersPresence = (ids) => {
+  const list = Array.isArray(ids)
+    ? ids
+    : String(ids || "")
+        .split(",")
+        .map((v) => v.trim())
+        .filter(Boolean);
+  const idsParam = list.join(",");
+  return apiClient.get("/users/presence", { params: { ids: idsParam } });
+};
 export const adminListUsers = (params) => apiClient.get("/admin/users", { params });
 export const adminCreateUser = (data) => apiClient.post("/admin/users", data);
 export const adminUpdateUser = (id, data) => apiClient.patch(`/admin/users/${id}`, data);

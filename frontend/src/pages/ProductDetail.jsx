@@ -17,6 +17,7 @@ import Button from "../components/ui/Button";
 import Card, { CardBody, CardTitle } from "../components/ui/Card";
 import Badge from "../components/ui/Badge";
 import PriceBreakdownPreview from "../components/PriceBreakdownPreview";
+import UserStatusBadge from "../components/UserStatusBadge";
 
 export default function ProductDetail() {
   const { id } = useParams();
@@ -54,6 +55,11 @@ export default function ProductDetail() {
     () => user && product && product.sellerId && String(user.id) === String(product.sellerId),
     [user, product]
   );
+  const sellerId = useMemo(() => {
+    if (!product) return null;
+    return product.sellerId || product.vendorId || product.seller_id || product.vendor_id || null;
+  }, [product]);
+  const sellerName = product?.vendorName || "Desconocido";
 
   useEffect(() => {
     let mounted = true;
@@ -252,7 +258,10 @@ export default function ProductDetail() {
               {stockBadge}
               {statusBadge}
               {vendorRatingLabel && <Badge variant="warning">⭐ {vendorRatingLabel}</Badge>}
-              <p>Vendedor: {product.vendorName || "Desconocido"}</p>
+              <div className="flex items-center gap-2">
+                <p className="font-semibold text-slate-800">Vendedor: {sellerName}</p>
+                {sellerId && <UserStatusBadge userId={sellerId} />}
+              </div>
               {product.vendorTotalSales != null && <p>{product.vendorTotalSales} ventas completadas</p>}
             </div>
           </div>

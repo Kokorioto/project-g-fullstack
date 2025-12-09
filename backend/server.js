@@ -17,6 +17,7 @@ import buyOrderRoutes from "./routes/buyOrders.js";
 import auctionRoutes from "./routes/auctions.js";
 import walletRoutes from "./routes/wallet.js";
 import planRoutes from "./routes/plans.js";
+import supportRoutes from "./routes/support.js";
 import path from "path";
 import notificationsRouter from "./routes/notifications.js";
 import { initWs } from "./services/ws.js";
@@ -198,6 +199,7 @@ app.use("/api/buy-orders", buyOrderRoutes);
 app.use("/api/auctions", auctionRoutes);
 app.use("/api/wallet", walletRoutes);
 app.use("/api/plans", planRoutes);
+app.use("/api/support", supportRoutes);
 
 // Serve uploads (evidences)
 import fs from "fs";
@@ -296,7 +298,8 @@ app.use(errorHandler);
         ADD COLUMN IF NOT EXISTS is_verified BOOLEAN NOT NULL DEFAULT FALSE,
         ADD COLUMN IF NOT EXISTS status TEXT NOT NULL DEFAULT 'active',
         ADD COLUMN IF NOT EXISTS is_superadmin BOOLEAN NOT NULL DEFAULT FALSE,
-        ADD COLUMN IF NOT EXISTS username VARCHAR(32);
+        ADD COLUMN IF NOT EXISTS username VARCHAR(32),
+        ADD COLUMN IF NOT EXISTS last_seen_at TIMESTAMPTZ;
     `);
 
     // verification_requests table

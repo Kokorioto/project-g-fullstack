@@ -115,6 +115,7 @@ CREATE TABLE IF NOT EXISTS users (
   kyc_status TEXT NOT NULL DEFAULT 'not_submitted',
   status TEXT NOT NULL DEFAULT 'active',
   is_superadmin BOOLEAN NOT NULL DEFAULT FALSE,
+  last_seen_at TIMESTAMPTZ,
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
 );
@@ -181,7 +182,15 @@ BEGIN
   ) THEN
     ALTER TABLE users ADD COLUMN kyc_status TEXT NOT NULL DEFAULT 'not_submitted';
   END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='users' AND column_name='last_seen_at'
+  ) THEN
+    ALTER TABLE users ADD COLUMN last_seen_at TIMESTAMPTZ;
+  END IF;
 END $$;
+
+CREATE INDEX IF NOT EXISTS idx_users_last_seen_at ON users(last_seen_at);
 
 CREATE TABLE IF NOT EXISTS sessions (
   id UUID PRIMARY KEY DEFAULT gen_random_uuid(),

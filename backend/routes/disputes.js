@@ -1,5 +1,6 @@
 import express from 'express';
 import { verifyToken } from '../middlewares/authMiddleware.js';
+import { updateLastSeen } from '../middlewares/updateLastSeen.js';
 import { requireRole } from '../middlewares/roleMiddleware.js';
 import {
   createDispute,
@@ -11,7 +12,7 @@ import {
 
 const router = express.Router();
 
-router.use(verifyToken);
+router.use(verifyToken, updateLastSeen);
 
 router.post('/', createDispute);
 router.get('/', requireRole('admin', 'moderator'), listDisputes);

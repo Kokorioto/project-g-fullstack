@@ -1,11 +1,12 @@
 ﻿import React, { useEffect, useMemo, useState } from "react";
-import apiClient, { listAuctions, listGames } from "../services/api";
+import apiClient, { getUsersPresence, listAuctions, listGames } from "../services/api";
 import { Link } from "react-router-dom";
 import { useShop } from "../context/ShopContext";
 import Button from "../components/ui/Button";
 import Card, { CardBody, CardTitle } from "../components/ui/Card";
 import Badge from "../components/ui/Badge";
 import PriceBreakdownPreview from "../components/PriceBreakdownPreview";
+import UserStatusBadge from "../components/UserStatusBadge";
 
 const CATEGORY_OPTIONS = ["Cuentas", "Ítems", "Diseños", "Coaching", "Servicios Creativos"];
 
@@ -42,6 +43,7 @@ export default function Catalogo() {
   const [games, setGames] = useState([]);
   const [selectedGame, setSelectedGame] = useState(productFilters.game || "");
   const [liveAuctions, setLiveAuctions] = useState([]);
+  const [presenceMap, setPresenceMap] = useState({});
 
   useEffect(() => {
     fetchProducts();
@@ -80,6 +82,41 @@ export default function Catalogo() {
     setSortOption(productFilters.sort);
     setSelectedGame(productFilters.game || "");
   }, [productFilters]);
+
+  useEffect(() => {
+    const uniqueIds = Array.from(
+      new Set(
+        (products || [])
+          .map((p) => p.vendorId || p.vendor_id || p.sellerId || p.seller_id)
+          .filter(Boolean)
+      )
+    );
+    if (uniqueIds.length === 0) {
+      setPresenceMap({});
+      return;
+    }
+    let cancelled = false;
+    const loadPresence = async () => {
+      try {
+        const { data } = await getUsersPresence(uniqueIds);
+        if (cancelled) return;
+        const map = {};
+        (data || []).forEach((item) => {
+          if (!item?.userId) return;
+          map[String(item.userId)] = item;
+        });
+        setPresenceMap(map);
+      } catch {
+        if (!cancelled) setPresenceMap({});
+      }
+    };
+    loadPresence();
+    const timer = setInterval(loadPresence, 60_000); // revalida cada minuto sin saturar la API
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+    };
+  }, [products]);
 
   const handleCategoryChange = (category) => {
     setSelectedCategories((prev) =>
@@ -207,6 +244,7 @@ export default function Catalogo() {
         const sellerName =
           product.vendorName || product.vendor_name || product.sellerName || product.seller_name || "Vendedor";
         const sellerId = product.vendorId || product.vendor_id || product.sellerId || product.seller_id || "";
+        const sellerPresence = sellerId ? presenceMap[String(sellerId)] : null;
         const fee = product.fee_breakdown || null;
         const baseAmount = fee?.base_amount ?? Number(product.price || 0);
 
@@ -231,15 +269,21 @@ export default function Catalogo() {
                 </p>
                 <h3 className="text-lg font-semibold leading-snug text-slate-900 line-clamp-2">{productName}</h3>
                 {product.gameName && <p className="text-xs text-slate-500">Juego: {product.gameName}</p>}
-                <p className="text-xs text-slate-600">
-                  Vendedor: {sellerId ? (
-                    <Link to={`/perfil-publico/${sellerId}`} className="font-semibold text-indigo-600 hover:underline">
-                      {sellerName}
-                    </Link>
-                  ) : (
-                    sellerName
+                <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
+                  <span>
+                    Vendedor:{" "}
+                    {sellerId ? (
+                      <Link to={`/perfil-publico/${sellerId}`} className="font-semibold text-indigo-600 hover:underline">
+                        {sellerName}
+                      </Link>
+                    ) : (
+                      sellerName
+                    )}
+                  </span>
+                  {sellerId && (
+                    <UserStatusBadge userId={sellerId} presence={sellerPresence} polling={false} />
                   )}
-                </p>
+                </div>
               </div>
 
               <p className="text-sm text-slate-600 line-clamp-3">{productDescription}</p>
@@ -276,7 +320,7 @@ export default function Catalogo() {
           </Card>
         );
       }),
-    [products, baseApi]
+    [products, baseApi, presenceMap]
   );
 
   return (

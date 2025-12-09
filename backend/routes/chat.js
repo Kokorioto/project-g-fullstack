@@ -1,5 +1,6 @@
 import express from 'express';
 import { verifyToken } from '../middlewares/authMiddleware.js';
+import { updateLastSeen } from '../middlewares/updateLastSeen.js';
 import { uploadImage } from '../middleware/upload.js';
 import { listOrderMessages, postOrderMessage, resolveChatAccess } from '../controllers/chatController.js';
 import { pool } from '../config/db.js';
@@ -7,7 +8,7 @@ import { pool } from '../config/db.js';
 const router = express.Router();
 
 // Limitar auth a rutas de chat para no interceptar todo /api
-router.use('/orders/:orderId', verifyToken);
+router.use('/orders/:orderId', verifyToken, updateLastSeen);
 
 // List messages for an order
 router.get('/orders/:orderId/messages', listOrderMessages);

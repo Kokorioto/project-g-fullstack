@@ -2,6 +2,7 @@ import express from 'express';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { idempotency } from '../middleware/idempotency.js';
 import { verifyToken } from '../middlewares/authMiddleware.js';
+import { updateLastSeen } from '../middlewares/updateLastSeen.js';
 import { webpayInit, webpayCommit, webpayCallback } from '../controllers/paymentController.js';
 
 const router = express.Router();
@@ -9,6 +10,7 @@ const router = express.Router();
 router.post(
   '/webpay/init',
   verifyToken,
+  updateLastSeen,
   rateLimit({ windowMs: 60_000, max: 10 }),
   idempotency,
   webpayInit
@@ -16,6 +18,7 @@ router.post(
 router.post(
   '/webpay/commit',
   verifyToken,
+  updateLastSeen,
   rateLimit({ windowMs: 60_000, max: 20 }),
   idempotency,
   webpayCommit

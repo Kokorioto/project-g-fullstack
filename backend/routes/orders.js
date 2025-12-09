@@ -1,5 +1,6 @@
 import express from 'express';
 import { verifyToken } from '../middlewares/authMiddleware.js';
+import { updateLastSeen } from '../middlewares/updateLastSeen.js';
 import { requireRole } from '../middlewares/roleMiddleware.js';
 import { rateLimit } from '../middleware/rateLimit.js';
 import { uploadDeliveryEvidence } from '../middleware/upload.js';
@@ -18,7 +19,7 @@ import {
 
 const router = express.Router();
 
-router.use(verifyToken);
+router.use(verifyToken, updateLastSeen);
 
 router.get('/mine', listMyOrders);
 router.get('/sales', listMySales);

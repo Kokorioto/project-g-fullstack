@@ -2,6 +2,7 @@
 import dotenv from "dotenv";
 import { pool } from "../config/db.js";
 import jwt from "../utils/jwt.js";
+import { ONLINE_WINDOW_MINUTES } from "../middlewares/updateLastSeen.js";
 
 dotenv.config();
 
@@ -22,6 +23,16 @@ const logAudit =
           /* no-op */
         }
       };
+
+const ONLINE_WINDOW_MS = ONLINE_WINDOW_MINUTES * 60 * 1000;
+
+// Calcula si last_seen_at está dentro de la ventana definida como "en línea"
+const isOnlineFromLastSeen = (lastSeenAt) => {
+  if (!lastSeenAt) return false;
+  const ts = new Date(lastSeenAt).getTime();
+  if (Number.isNaN(ts)) return false;
+  return ts >= Date.now() - ONLINE_WINDOW_MS;
+};
 
 const formatUserPayload = (user) => ({
   id: user.id,
@@ -186,6 +197,13 @@ export const loginUser = async (req, res) => {
       return res.status(401).json({ message: "Contraseña incorrecta" });
     }
 
+    // Refrescamos la presencia al iniciar sesión para marcar al usuario como conectado
+    try {
+      await pool.query("UPDATE users SET last_seen_at = now() WHERE id = $1", [user.id]);
+    } catch (err) {
+      console.warn("No se pudo actualizar last_seen_at en login", err?.message || err);
+    }
+
     const token = jwt.sign(
       { id: user.id, email: user.email, role: user.role, isSuperadmin: user.is_superadmin },
       process.env.JWT_SECRET,
@@ -326,6 +344,60 @@ export const getPublicProfile = async (req, res) => {
   } catch (err) {
     console.error("Error al cargar perfil publico", err);
     return res.status(500).json({ message: "No se pudo cargar el perfil" });
+  }
+};
+
+// Presencia individual: devuelve online/offline y última conexión relativa
+export const getUserPresence = async (req, res) => {
+  const userId = (req.params?.id || "").trim();
+  if (!userId) return res.status(400).json({ message: "usuario requerido" });
+  try {
+    const { rows } = await pool.query(
+      "SELECT id AS user_id, last_seen_at FROM users WHERE id::text = $1",
+      [userId]
+    );
+    if (rows.length === 0) return res.status(404).json({ message: "Usuario no encontrado" });
+    const info = rows[0];
+    return res.json({
+      userId: info.user_id,
+      isOnline: isOnlineFromLastSeen(info.last_seen_at),
+      lastSeenAt: info.last_seen_at,
+    });
+  } catch (err) {
+    console.error("Error obteniendo presencia", err);
+    return res.status(500).json({ message: "No se pudo obtener presencia" });
+  }
+};
+
+// Presencia para múltiples usuarios (optimiza listas masivas)
+export const getUsersPresence = async (req, res) => {
+  const rawIds = req.query?.ids || "";
+  const ids = String(rawIds)
+    .split(",")
+    .map((id) => id.trim())
+    .filter(Boolean);
+  const uniqueIds = Array.from(new Set(ids)).slice(0, 50); // cap para evitar cargas excesivas
+  if (uniqueIds.length === 0) {
+    return res.status(400).json({ message: "Debes enviar ids separados por coma" });
+  }
+  try {
+    const { rows } = await pool.query(
+      "SELECT id AS user_id, last_seen_at FROM users WHERE id::text = ANY($1)",
+      [uniqueIds]
+    );
+    const rowsById = new Map(rows.map((row) => [String(row.user_id), row]));
+    const payload = uniqueIds.map((id) => {
+      const info = rowsById.get(String(id));
+      return {
+        userId: id,
+        isOnline: info ? isOnlineFromLastSeen(info.last_seen_at) : false,
+        lastSeenAt: info ? info.last_seen_at : null,
+      };
+    });
+    return res.json(payload);
+  } catch (err) {
+    console.error("Error obteniendo presencia masiva", err);
+    return res.status(500).json({ message: "No se pudo obtener presencia" });
   }
 };
 
@@ -527,3 +599,5 @@ export const requestPayout = async (req, res) => {
     return res.status(500).json({ message: 'No se pudo solicitar el retiro' });
   }
 };
+
+

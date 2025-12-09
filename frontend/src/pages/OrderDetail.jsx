@@ -22,6 +22,7 @@ import apiClient from "../services/api";
 import Card, { CardBody, CardHeader, CardTitle } from "../components/ui/Card";
 import Button from "../components/ui/Button";
 import Badge from "../components/ui/Badge";
+import UserStatusBadge from "../components/UserStatusBadge";
 const API_ORIGIN = (() => {
   try {
     return new URL(apiClient.defaults.baseURL || (import.meta.env.VITE_API_URL ?? "http://localhost:3001/api")).origin;
@@ -175,6 +176,8 @@ export default function OrderDetail() {
   }, [user, order?.viewer_role]);
   const isBuyer = Boolean(user && order && String(order.buyer_id) === String(user.id));
   const isSeller = Boolean(user && order && String(order.seller_id) === String(user.id));
+  const buyerId = order?.buyer_id || order?.buyerId;
+  const sellerId = order?.seller_id || order?.sellerId;
   const sellerMarkedDelivery = ["DELIVERED_BY_SELLER", "CONFIRMED_BY_BUYER", "RELEASED"].includes(
     order?.status || ""
   );
@@ -872,10 +875,16 @@ export default function OrderDetail() {
             </Button>
           </div>
         </CardHeader>
-        <CardBody className="flex justify-end text-sm text-slate-600">
-          <div className="text-right">
-            <p>Vendedor: {order.seller_name}</p>
-            <p>Comprador: {order.buyer_name}</p>
+        <CardBody className="flex flex-col justify-between gap-2 text-sm text-slate-600 sm:flex-row sm:items-center">
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-semibold text-slate-800">Vendedor: {order.seller_name}</p>
+              {sellerId && <UserStatusBadge userId={sellerId} />}
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              <p className="font-semibold text-slate-800">Comprador: {order.buyer_name}</p>
+              {buyerId && <UserStatusBadge userId={buyerId} />}
+            </div>
           </div>
         </CardBody>
       </Card>
