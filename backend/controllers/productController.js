@@ -2,6 +2,8 @@
 import fs from "fs";
 import path from "path";
 import { notify } from "../services/notifications.js";
+import { toPublicUrl } from "../utils/uploads.js";
+import { isS3Enabled, buildS3Key, putObject } from "../services/s3Service.js";
 
 const PUBLIC_BASE_ORIGIN =
   process.env.PUBLIC_BASE_URL ||
@@ -9,9 +11,56 @@ const PUBLIC_BASE_ORIGIN =
   process.env.API_BASE_URL ||
   process.env.APP_URL ||
   "";
+const USE_S3 = isS3Enabled();
+const DEFAULT_UPLOAD_SUBDIR = "products";
 
 function ensureDir(p) {
   if (!fs.existsSync(p)) fs.mkdirSync(p, { recursive: true });
+}
+
+const inferExtension = (name, mime) => {
+  const extFromName = path.extname(name || "").replace(".", "");
+  if (extFromName) return extFromName;
+  if (mime && mime.includes("/")) {
+    return mime.split("/")[1].split("+")[0];
+  }
+  return "bin";
+};
+
+const toUploadsUrl = (req, uploadPath) => {
+  if (!uploadPath) return null;
+  const normalized = uploadPath.startsWith("/uploads")
+    ? uploadPath
+    : uploadPath.startsWith("uploads")
+    ? `/${uploadPath}`
+    : uploadPath;
+  if (PUBLIC_BASE_ORIGIN) return new URL(normalized, PUBLIC_BASE_ORIGIN).toString();
+  return toPublicUrl(req, normalized);
+};
+
+async function storeBuffer({ req, buffer, mime, folder = DEFAULT_UPLOAD_SUBDIR, originalName = "upload" }) {
+  if (USE_S3) {
+    const key = buildS3Key(folder, originalName);
+    await putObject({
+      key,
+      body: buffer,
+      contentType: mime,
+    });
+    return toUploadsUrl(req, `/${key}`);
+  }
+  const now = new Date();
+  const dir = path.resolve(
+    process.cwd(),
+    "uploads",
+    folder,
+    String(now.getUTCFullYear()),
+    String(now.getUTCMonth() + 1).padStart(2, "0")
+  );
+  ensureDir(dir);
+  const filename = `${Date.now()}.${inferExtension(originalName, mime)}`;
+  const abs = path.join(dir, filename);
+  fs.writeFileSync(abs, buffer);
+  return buildPublicUrl(abs);
 }
 
 function buildPublicUrl(absPath) {
@@ -24,26 +73,21 @@ function buildPublicUrl(absPath) {
   return base ? new URL(urlPath, base).toString() : urlPath;
 }
 
-function saveDataUrl(dataUrl) {
+async function saveDataUrl(dataUrl, req, folder = DEFAULT_UPLOAD_SUBDIR) {
   const m =
     /^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/.exec(String(dataUrl || ""));
   if (!m) return null;
   const mime = m[1];
   const buf = Buffer.from(m[2], "base64");
-  const ext = (mime.split("/")[1] || "png").split("+")[0];
-  const now = new Date();
-  const dir = path.resolve(
-    process.cwd(),
-    "uploads",
-    "products",
-    String(now.getUTCFullYear()),
-    String(now.getUTCMonth() + 1).padStart(2, "0")
-  );
-  ensureDir(dir);
-  const filename = `${Date.now()}.${ext}`;
-  const abs = path.join(dir, filename);
-  fs.writeFileSync(abs, buf);
-  return buildPublicUrl(abs);
+  const ext = inferExtension(null, mime) || "png";
+  const originalName = `inline.${ext}`;
+  return storeBuffer({
+    req,
+    buffer: buf,
+    mime,
+    folder,
+    originalName,
+  });
 }
 
 const normaliseImageUrl = (value) => {
@@ -398,13 +442,24 @@ export const createProduct = async (req, res) => {
       placeholders.push(`$${idx}`);
       values.push(String(imageUrl).trim());
       idx += 1;
-    } else if (req.file && req.file.path) {
-      columns.push("thumbnail_url");
-      placeholders.push(`$${idx}`);
-      values.push(buildPublicUrl(req.file.path));
-      idx += 1;
+    } else if (req.file && (req.file.path || req.file.buffer)) {
+      const publicUrl = USE_S3 && req.file.buffer
+        ? await storeBuffer({
+            req,
+            buffer: req.file.buffer,
+            mime: req.file.mimetype,
+            folder: DEFAULT_UPLOAD_SUBDIR,
+            originalName: req.file.originalname || "image",
+          })
+        : buildPublicUrl(req.file.path);
+      if (publicUrl) {
+        columns.push("thumbnail_url");
+        placeholders.push(`$${idx}`);
+        values.push(publicUrl);
+        idx += 1;
+      }
     } else if (imageUrl && String(imageUrl).startsWith("data:")) {
-      const saved = saveDataUrl(imageUrl);
+      const saved = await saveDataUrl(imageUrl, req, DEFAULT_UPLOAD_SUBDIR);
       if (saved) {
         columns.push("thumbnail_url");
         placeholders.push(`$${idx}`);
@@ -536,12 +591,23 @@ export const updateProduct = async (req, res) => {
         sets.push(`thumbnail_url = $${i}`);
         values.push(String(imageUrl).trim());
         i += 1;
-      } else if (req.file && req.file.path) {
-        sets.push(`thumbnail_url = $${i}`);
-        values.push(buildPublicUrl(req.file.path));
-        i += 1;
+      } else if (req.file && (req.file.path || req.file.buffer)) {
+        const publicUrl = USE_S3 && req.file.buffer
+          ? await storeBuffer({
+              req,
+              buffer: req.file.buffer,
+              mime: req.file.mimetype,
+              folder: DEFAULT_UPLOAD_SUBDIR,
+              originalName: req.file.originalname || "image",
+            })
+          : buildPublicUrl(req.file.path);
+        if (publicUrl) {
+          sets.push(`thumbnail_url = $${i}`);
+          values.push(publicUrl);
+          i += 1;
+        }
       } else if (imageUrl && String(imageUrl).startsWith("data:")) {
-        const saved = saveDataUrl(imageUrl);
+        const saved = await saveDataUrl(imageUrl, req, DEFAULT_UPLOAD_SUBDIR);
         if (saved) {
           sets.push(`thumbnail_url = $${i}`);
           values.push(saved);
@@ -718,6 +784,3 @@ export const answerListingQuestion = async (req, res) => {
     return res.status(500).json({ message: "No se pudo responder la pregunta" });
   }
 };
-
-
-

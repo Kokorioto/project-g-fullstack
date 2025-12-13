@@ -8,15 +8,34 @@ import { createDispute } from "./disputeController.js";
 import { insertSystemMessage } from "../services/orderMessages.js";
 import { calculateOrderPricing, withFeeBreakdown } from "../utils/pricing.js";
 import { releaseToSeller } from "../services/orderPayoutService.js";
+import { isS3Enabled, buildS3Key, putObject } from "../services/s3Service.js";
 
 const AUTO_CONFIRM_DEFAULT_HOURS = Number(process.env.ORDER_AUTO_CONFIRM_HOURS || 24);
 const MIN_DELIVERY_HOURS = 1;
 const MAX_DELIVERY_HOURS = 240;
+const USE_S3 = isS3Enabled();
 
 const normalizeHours = (value, fallback = AUTO_CONFIRM_DEFAULT_HOURS) => {
   const parsed = Number(value);
   if (!Number.isFinite(parsed)) return Math.min(Math.max(fallback, MIN_DELIVERY_HOURS), MAX_DELIVERY_HOURS);
   return Math.min(Math.max(parsed, MIN_DELIVERY_HOURS), MAX_DELIVERY_HOURS);
+};
+
+const buildDeliveryFileUrl = async (req, file) => {
+  if (!file) return null;
+  if (USE_S3 && file.buffer) {
+    const key = buildS3Key("deliveries", file.originalname || "evidence");
+    await putObject({
+      key,
+      body: file.buffer,
+      contentType: file.mimetype || undefined,
+    });
+    return toPublicUrl(req, `/${key}`);
+  }
+  if (file.path) {
+    return toPublicUrl(req, file.path);
+  }
+  return null;
 };
 
 /**
@@ -210,7 +229,8 @@ export async function deliverOrder(req, res, next) {
 
     const filesSaved = [];
     for (const file of files) {
-      const fileUrl = toPublicUrl(req, file.path);
+      const fileUrl = await buildDeliveryFileUrl(req, file);
+      if (!fileUrl) continue;
       const { rows } = await client.query(
         `INSERT INTO order_delivery_files(order_id, uploader_id, file_url, file_type)
          VALUES ($1,$2,$3,$4)
@@ -668,8 +688,6 @@ export default {
 # Disputar (comprador)
 # http POST :3001/api/orders/1/dispute Authorization:"Bearer <jwt>" reason="No funciona" evidence_url="https://..."
 */
-
-
 
 
 

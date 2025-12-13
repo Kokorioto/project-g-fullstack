@@ -22,6 +22,7 @@ import path from "path";
 import notificationsRouter from "./routes/notifications.js";
 import { initWs } from "./services/ws.js";
 import { startPaymentCleanup } from "./services/paymentCleanup.js";
+import { isS3Enabled, getObject } from "./services/s3Service.js";
 
 dotenv.config();
 
@@ -207,20 +208,65 @@ const uploadsDir = path.resolve(process.cwd(), "uploads");
 if (!fs.existsSync(uploadsDir)) {
   fs.mkdirSync(uploadsDir, { recursive: true });
 }
+const setUploadsHeaders = (req, res) => {
+  try {
+    res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
+    const origin = req.headers.origin;
+    const allowOrigin = origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0] || "*";
+    res.setHeader("Access-Control-Allow-Origin", allowOrigin);
+  } catch {}
+};
 // Forzar cabeceras para permitir carga cross-origin de imágenes (5173 -> 3001)
 app.use(
   "/uploads",
   (req, res, next) => {
-    try {
-      res.setHeader("Cross-Origin-Resource-Policy", "cross-origin");
-      const origin = req.headers.origin;
-      const allowOrigin = origin && allowedOrigins.includes(origin) ? origin : allowedOrigins[0] || "*";
-      res.setHeader("Access-Control-Allow-Origin", allowOrigin);
-    } catch {}
+    setUploadsHeaders(req, res);
     next();
   },
   express.static(uploadsDir, { maxAge: "1y", immutable: true })
 );
+
+// Fallback: servir desde S3 si no existe local (soporta Range)
+app.get(/^\/uploads\/.+/, async (req, res) => { 
+  if (!isS3Enabled()) return res.status(404).end();
+  const key = req.path.replace(/^\/+/, "");
+  try {
+    const rawRange = req.headers.range;
+    const rangeHeader =
+      typeof rawRange === "string" && /^bytes=\d*-\d*$/i.test(rawRange.trim())
+        ? rawRange.trim()
+        : null;
+    const { stream, contentType, contentLength, contentRange, acceptRanges } = await getObject({
+      key,
+      range: rangeHeader,
+    });
+    setUploadsHeaders(req, res);
+    res.setHeader("Cache-Control", "public, max-age=31536000, immutable");
+    if (contentType) res.setHeader("Content-Type", contentType);
+    if (acceptRanges) res.setHeader("Accept-Ranges", acceptRanges);
+    if (rangeHeader && contentRange) {
+      res.status(206);
+      res.setHeader("Content-Range", contentRange);
+    } else {
+      res.status(200);
+    }
+    if (contentLength !== null && contentLength !== undefined) {
+      res.setHeader("Content-Length", contentLength);
+    }
+    if (stream && typeof stream.pipe === "function") {
+      stream.pipe(res);
+    } else {
+      res.status(404).end();
+    }
+  } catch (err) {
+    const status = err?.$metadata?.httpStatusCode || err?.$response?.statusCode;
+    if (status === 404 || err?.Code === "NoSuchKey") {
+      return res.status(404).end();
+    }
+    console.error("Error sirviendo archivo desde S3", err);
+    return res.status(500).json({ message: "No se pudo obtener el archivo" });
+  }
+});
 
 // Ruta raíz
 app.get("/", (req, res) => {
