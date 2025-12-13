@@ -210,6 +210,7 @@ export default function Subasta() {
   const latestAuctionRef = useRef(null);
   const latestIsHostRef = useRef(false);
   const reconnectTimerRef = useRef(null);
+  const resumeAttemptedRef = useRef(false);
 
   const [setup, setSetup] = useState(defaultSetup);
   const [auction, setAuction] = useState(null);
@@ -239,6 +240,12 @@ export default function Subasta() {
   const peersRef = useRef(new Map());
 
   const persistedStream = useMemo(() => readStreamState(), []);
+  const shouldAutoResumeStream = useMemo(() => {
+    if (!persistedStream?.auctionId || !auction?.id) return false;
+    const sameAuction = String(persistedStream.auctionId) === String(auction.id);
+    const recent = persistedStream.ts ? Date.now() - persistedStream.ts < 5 * 60 * 1000 : true;
+    return sameAuction && recent;
+  }, [auction?.id, persistedStream?.auctionId, persistedStream?.ts]);
 
   const viewerId = useMemo(() => (user?.id ? String(user.id) : null), [user?.id]);
   const viewerName = useMemo(
@@ -303,8 +310,12 @@ export default function Subasta() {
             }))
             .filter((m) => m.message)
         : [];
-      chatIdsRef.current = new Set(normalized.map((m) => m.id));
-      setChatMessages(normalized.length ? normalized : initialChat);
+      if (normalized.length) {
+        chatIdsRef.current = new Set(normalized.map((m) => m.id));
+        setChatMessages(normalized);
+      } else {
+        setChatMessages((prev) => (prev && prev.length ? prev : initialChat));
+      }
     } catch {
       /* ignore */
     }
@@ -352,6 +363,10 @@ export default function Subasta() {
   useEffect(() => {
     loadLiveAuction();
   }, []);
+
+  useEffect(() => {
+    resumeAttemptedRef.current = false;
+  }, [auction?.id]);
 
   useEffect(() => {
     latestAuctionRef.current = auction;
@@ -542,7 +557,18 @@ export default function Subasta() {
       chatIdsRef.current = new Set(initialChat.map((m) => m.id));
       setChatMessages(initialChat);
     }
+  }, [auction?.id]);
+
+  useEffect(() => {
+    if (!auction?.id || !auction?.previewImage) return;
+    setPreviewImage(auction.previewImage);
+    storePreview(auction.id, auction.previewImage);
   }, [auction?.id, auction?.previewImage]);
+
+  useEffect(() => {
+    if (!auction?.id || !chatMessages?.length) return;
+    persistChatHistory(auction.id, chatMessages);
+  }, [auction?.id, chatMessages]);
 
   const displayStream = isHost ? stream : remoteStream;
 
@@ -698,6 +724,15 @@ export default function Subasta() {
           : await navigator.mediaDevices.getDisplayMedia({ video: true, audio: true });
 
       stopStream();
+      mediaStream.getTracks().forEach((track) => {
+        track.onended = () => {
+          setStream(null);
+          setRemoteStream(null);
+          setHasTriedStream(false);
+          setIsStreamLoading(false);
+          clearStreamState();
+        };
+      });
       setStream(mediaStream);
       setHasTriedStream(true);
       persistStreamState(auction?.id || "pending", mode);
@@ -721,10 +756,29 @@ export default function Subasta() {
   useEffect(() => {
     if (!auction || !isHost) return;
     if (stream || isStreamLoading) return;
-    if (!hasTriedStream) {
-      startLocalStream(auction.streamMode || setup.streamMode).catch(() => {});
+    const targetMode =
+      (shouldAutoResumeStream && (persistedStream?.mode || auction.streamMode)) ||
+      auction.streamMode ||
+      setup.streamMode;
+    if (shouldAutoResumeStream && !resumeAttemptedRef.current) {
+      resumeAttemptedRef.current = true;
+      startLocalStream(targetMode).catch(() => {});
+      return;
     }
-  }, [auction, isHost, stream, isStreamLoading, hasTriedStream, setup.streamMode]);
+    if (!hasTriedStream && !resumeAttemptedRef.current) {
+      resumeAttemptedRef.current = true;
+      startLocalStream(targetMode).catch(() => {});
+    }
+  }, [
+    auction,
+    isHost,
+    stream,
+    isStreamLoading,
+    shouldAutoResumeStream,
+    hasTriedStream,
+    setup.streamMode,
+    persistedStream?.mode,
+  ]);
 
   useEffect(() => {
     if (!wsReady || !auction?.id) return;

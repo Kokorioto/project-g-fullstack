@@ -84,7 +84,7 @@ export default function PublicProfile() {
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex flex-col gap-4 md:flex-row md:items-center md:justify-between">
           <div>
-            <p className="text-sm uppercase tracking-wider text-slate-400">Perfil pÃºblico</p>
+            <p className="text-sm uppercase tracking-wider text-slate-400">Perfil publico</p>
             <h1 className="text-3xl font-bold text-slate-900">
               {user?.nombre || user?.username || user?.id}
             </h1>
@@ -113,11 +113,11 @@ export default function PublicProfile() {
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold text-slate-900">PublicaciÃ³nes activas</h2>
-          <span className="text-sm text-slate-500">{listings.length} artÃ­culos</span>
+          <h2 className="text-xl font-semibold text-slate-900">Publicaciones activas</h2>
+          <span className="text-sm text-slate-500">{listings.length} arti­culos</span>
         </div>
         {listings.length === 0 ? (
-          <p className="text-slate-500 text-sm">Este usuario no tiene publicaciÃ³nes activas.</p>
+          <p className="text-slate-500 text-sm">Este usuario no tiene publicaciones activas.</p>
         ) : (
           <div className="grid gap-4 sm:grid-cols-2">
             {listings.map((listing) => (
@@ -152,11 +152,11 @@ export default function PublicProfile() {
 
       <section className="rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
         <div className="flex items-center justify-between mb-4">
-          <h2 className="text-xl font-semibold text-slate-900">ReseÃ±as recientes</h2>
+          <h2 className="text-xl font-semibold text-slate-900">Reseñas recientes</h2>
           <span className="text-sm text-slate-500">{reviews.length} comentarios</span>
         </div>
         {reviews.length === 0 ? (
-          <p className="text-slate-500 text-sm">AÃºn no hay reseÃ±as visibles.</p>
+          <p className="text-slate-500 text-sm">Aun no hay reseñas visibles.</p>
         ) : (
           <div className="space-y-4">
             {reviews.map((review) => (
