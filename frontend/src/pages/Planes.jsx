@@ -39,7 +39,7 @@ const plans = [
 ];
 
 export default function Planes() {
-  const { user, refreshUser } = useAuth();
+  const { user, refreshCurrentUser } = useAuth();
   const { addToast } = useToast();
   const [planInfo, setPlanInfo] = useState(null);
   const [busyPlan, setBusyPlan] = useState("");
@@ -69,7 +69,7 @@ export default function Planes() {
       }
       addToast("Suscripción actualizada", "success");
       setPlanInfo(data);
-      refreshUser?.();
+      refreshCurrentUser?.();
     } catch (err) {
       const msg = err?.response?.data?.message || "No pudimos procesar la suscripción";
       addToast(msg, "error");

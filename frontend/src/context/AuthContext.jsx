@@ -119,6 +119,7 @@ export function AuthProvider({ children }) {
       logout,
       register,
       refreshCurrentUser,
+      refreshUser: refreshCurrentUser,
       setUser,
     }),
     [user, token, isAuthenticating, login, logout, register, refreshCurrentUser]

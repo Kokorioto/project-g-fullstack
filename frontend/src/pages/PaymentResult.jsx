@@ -33,7 +33,7 @@ const STATUS_COPY = {
 export default function PaymentResult() {
   const [search] = useSearchParams();
   const formRef = useRef(null);
-  const { refreshUser } = useAuth();
+  const { refreshCurrentUser } = useAuth();
 
   const rawStatus = search.get("status");
   const statusKey = rawStatus || null;
@@ -50,8 +50,11 @@ export default function PaymentResult() {
   const redirectUrl = encodedUrl ? decodeURIComponent(encodedUrl) : null;
 
   useEffect(() => {
-    if (isTopup && statusKey === "success") {
-      refreshUser?.();
+    if (statusKey !== "success") return;
+    if (isTopup || isPlan) {
+      refreshCurrentUser?.();
+    }
+    if (isTopup) {
       getWallet()
         .then(({ data }) => {
           if (typeof window !== "undefined" && data?.balance_clp != null) {
@@ -60,7 +63,7 @@ export default function PaymentResult() {
         })
         .catch(() => {});
     }
-  }, [isTopup, statusKey, refreshUser]);
+  }, [isTopup, isPlan, statusKey, refreshCurrentUser]);
 
   useEffect(() => {
     if (token && redirectUrl && formRef.current) {
