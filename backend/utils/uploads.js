@@ -7,6 +7,11 @@ const uploadsRoot = path.resolve(process.cwd(), "uploads");
  */
 export function toPublicPath(absolutePath) {
   if (!absolutePath) return null;
+  const raw = String(absolutePath);
+  if (raw.startsWith("/uploads") || raw.startsWith("uploads/") || raw.startsWith(`uploads${path.sep}`)) {
+    const normalized = raw.replace(/\\/g, "/");
+    return normalized.startsWith("/") ? normalized : `/${normalized}`;
+  }
   const relative = path.relative(uploadsRoot, absolutePath);
   const safeRelative = relative && !relative.startsWith("..") && !path.isAbsolute(relative)
     ? relative

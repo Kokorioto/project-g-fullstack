@@ -1,6 +1,7 @@
 import multer from 'multer';
 import path from 'path';
 import fs from 'fs';
+import { isS3Enabled } from '../services/s3Service.js';
 
 // Ensure base uploads directory exists
 const baseDir = path.resolve(process.cwd(), 'uploads');
@@ -8,7 +9,12 @@ if (!fs.existsSync(baseDir)) {
   fs.mkdirSync(baseDir, { recursive: true });
 }
 
+const useS3 = isS3Enabled();
+
 function makeStorage(subdir = 'chat') {
+  if (useS3) {
+    return multer.memoryStorage();
+  }
   return multer.diskStorage({
     destination: function (_req, _file, cb) {
       const now = new Date();

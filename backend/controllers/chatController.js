@@ -3,9 +3,28 @@ import { notify } from '../services/notifications.js';
 import { notifyUsers } from '../services/ws.js';
 import { toPublicUrl } from '../utils/uploads.js';
 import { insertSystemMessage } from '../services/orderMessages.js';
+import { isS3Enabled, buildS3Key, putObject } from '../services/s3Service.js';
 
 const isAdminUser = (user) =>
   user?.isSuperadmin || user?.role === 'admin' || user?.role === 'moderator';
+const USE_S3 = isS3Enabled();
+
+const buildChatImageUrl = async (req, file) => {
+  if (!file) return null;
+  if (USE_S3 && file.buffer) {
+    const key = buildS3Key('chat', file.originalname || 'image');
+    await putObject({
+      key,
+      body: file.buffer,
+      contentType: file.mimetype || undefined,
+    });
+    return toPublicUrl(req, `/${key}`);
+  }
+  if (file.path) {
+    return toPublicUrl(req, file.path);
+  }
+  return null;
+};
 
 export async function resolveChatAccess(orderId, user) {
   const { rows } = await pool.query('SELECT buyer_id, seller_id FROM orders WHERE id=$1', [orderId]);
@@ -97,7 +116,7 @@ export async function postOrderMessage(req, res, next) {
 
     let imageUrl = null;
     if (file) {
-      imageUrl = toPublicUrl(req, file.path);
+      imageUrl = await buildChatImageUrl(req, file);
     }
     const { rows } = await pool.query(
       'INSERT INTO order_messages(order_id, sender_id, body, image_url, is_system) VALUES ($1,$2,$3,$4,FALSE) RETURNING id, order_id, sender_id, body, image_url, is_system, created_at',
