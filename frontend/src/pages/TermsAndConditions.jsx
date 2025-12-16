@@ -35,7 +35,7 @@ export default function TermsAndConditions() {
           4.1. Project G es un intermediario tecnológico que pone a disposición un espacio virtual para que usuarios registrados publiquen, oferten, compren y vendan bienes y servicios digitales (por ejemplo: cuentas de juego, ítems virtuales, códigos, servicios de boosting o ilustraciones digitales).
         </p>
         <p>4.2. Project G no es parte de las transacciones que los usuarios celebren entre sí. Las operaciones se realizan exclusivamente entre comprador y vendedor, quienes asumen la totalidad de los derechos y obligaciones derivados de dichas transacciones.</p>
-        <p className="font-semibold">G2G</p>
+
         <p>4.3. La responsabilidad de Project G se limita a:</p>
         <p>Proveer la infraestructura tecnológica (sitio web y/o aplicación) para que las partes puedan encontrarse.</p>
         <p>Ofrecer, cuando corresponda, un sistema de pago en custodia (escrow) y herramientas de soporte y resolución de disputas.</p>
@@ -58,8 +58,8 @@ export default function TermsAndConditions() {
         <p>
           6.1. Te obligas a utilizar la Plataforma de forma lícita, respetuosa y conforme a estos Términos, a la normativa chilena vigente, incluida la Ley N.º 19.496 sobre Protección de los Derechos de los Consumidores y demás regulaciones aplicables al comercio electrónico.
         </p>
-        <p className="font-semibold">Biblioteca del Congreso de Chile</p>
-        <p className="font-semibold">+1</p>
+        
+        
         <p>6.2. De manera enunciativa y no limitativa, queda estrictamente prohibido:</p>
         <p>a) Publicar, ofrecer, comprar o vender bienes o servicios:</p>
         <p>Ilegales o que vulneren derechos de terceros (por ejemplo, software pirateado, claves robadas, productos obtenidos mediante fraude).</p>
@@ -80,8 +80,8 @@ export default function TermsAndConditions() {
         <p>7.2. El vendedor será el único responsable frente al comprador y terceros por:</p>
         <p>Productos defectuosos, no entregados, distintos a lo ofrecido o que dejen de funcionar por causas imputables al vendedor.</p>
         <p>Cualquier infracción a derechos de propiedad intelectual, contractual o de otra naturaleza derivada de sus publicaciones.</p>
-        <p className="font-semibold">G2G Support Center</p>
-        <p className="font-semibold">+1</p>
+        
+        
         <p>7.3. Project G podrá revisar, moderar, ocultar o eliminar publicaciones que considere inadecuadas, sospechosas o contrarias a estos Términos o a la ley.</p>
 
         <p className="font-semibold">8. Proceso de compra, pago y sistema de custodia (escrow)</p>
@@ -108,8 +108,7 @@ export default function TermsAndConditions() {
         <p>
           9.4. En caso de errores evidentes en el precio producto de fallas técnicas o tipográficas manifiestas, Project G podrá anular o ajustar la transacción conforme a la Ley N.º 19.496 y la doctrina sobre error en el comercio electrónico.
         </p>
-        <p className="font-semibold">Alessandri Abogados</p>
-        <p className="font-semibold">+1</p>
+        
 
         <p className="font-semibold">10. Retiros de fondos</p>
         <p>10.1. El saldo a favor de los vendedores quedará registrado en su billetera interna dentro de la Plataforma una vez completadas las transacciones.</p>
@@ -142,8 +141,7 @@ export default function TermsAndConditions() {
         <p>
           12.4. Las resoluciones internas de Project G en materia de disputas se basan en criterios de razonabilidad y en la información disponible, y no sustituyen los derechos que la Ley del Consumidor confiere al Usuario para acudir ante SERNAC o tribunales competentes.
         </p>
-        <p className="font-semibold">SERNAC</p>
-        <p className="font-semibold">+1</p>
+        
 
         <p className="font-semibold">13. Propiedad intelectual y contenidos de los usuarios</p>
         <p>
@@ -161,8 +159,7 @@ export default function TermsAndConditions() {
         <p>
           14.1. Project G tratará los datos personales de los usuarios conforme a la Ley N.º 19.628 sobre Protección de la Vida Privada y demás normativa aplicable sobre protección de datos.
         </p>
-        <p className="font-semibold">Biblioteca del Congreso de Chile</p>
-        <p className="font-semibold">+1</p>
+        
         <p>
           14.2. La forma, finalidad y condiciones del tratamiento de datos se detallan en la Política de Privacidad de Project G, que forma parte integrante de estos Términos.
         </p>
@@ -209,15 +206,13 @@ export default function TermsAndConditions() {
         <p>
           18.1. Estos Términos se rigen por las leyes de la República de Chile, especialmente por la Ley N.º 19.496 sobre Protección de los Derechos de los Consumidores y la normativa sobre comercio electrónico y datos personales.
         </p>
-        <p className="font-semibold">SERNAC</p>
-        <p className="font-semibold">+1</p>
+        
         <p>
           18.2. Cualquier controversia que se derive del uso de la Plataforma y que no pueda resolverse de manera amistosa o mediante los canales de soporte de Project G, podrá ser sometida por el usuario a:
         </p>
         <p>El Servicio Nacional del Consumidor (SERNAC) y/o</p>
         <p>Los tribunales ordinarios de justicia con competencia en el domicilio del consumidor, conforme a la Ley N.º 19.496.</p>
-        <p className="font-semibold">SERNAC</p>
-        <p className="font-semibold">+1</p>
+        
 
         <p className="font-semibold">19. Aceptación expresa</p>
         <p>
