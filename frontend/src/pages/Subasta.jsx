@@ -142,6 +142,15 @@ const readStreamState = () => {
   }
 };
 
+const normalizeDisplayName = (value) => {
+  if (!value) return "Participante";
+  const raw = String(value || "").trim();
+  if (!raw) return "Participante";
+  const at = raw.indexOf("@");
+  if (at > 0) return raw.slice(0, at);
+  return raw;
+};
+
 const persistStreamState = (auctionId, mode) => {
   if (typeof window === "undefined") return;
   try {
@@ -303,7 +312,7 @@ export default function Subasta() {
         ? data
             .map((m) => ({
               id: m.id || m.message_id || `${m.created_at || ""}-${m.sender_id || ""}`,
-              author: m.sender_name || m.author || m.user || "Participante",
+              author: normalizeDisplayName(m.sender_name || m.author || m.user),
               message: m.message || m.body || "",
               userId: m.sender_id || m.user_id || null,
               timestamp: m.created_at ? new Date(m.created_at) : new Date(),
@@ -439,7 +448,7 @@ export default function Subasta() {
                 ...prev,
                 {
                   id: chatId,
-                  author: msg.author || msg.user || "Participante",
+                  author: normalizeDisplayName(msg.author || msg.user),
                   message: msg.message || msg.body || "",
                   userId: msg.userId || msg.senderId || null,
                   timestamp: msg.timestamp ? new Date(msg.timestamp) : new Date(),
@@ -452,7 +461,7 @@ export default function Subasta() {
                 const history = msg.messages
                   .map((m) => ({
                     id: m.id || m.clientId || m.message_id || Date.now(),
-                    author: m.author || m.user || "Participante",
+                    author: normalizeDisplayName(m.author || m.user),
                     message: m.message || m.body || "",
                     userId: m.userId || m.senderId || null,
                     timestamp: m.timestamp ? new Date(m.timestamp) : new Date(),
@@ -1248,8 +1257,8 @@ export default function Subasta() {
                     timestamp: new Date(),
                   };
                   if (auction?.id) {
-                    // Persistir mensaje igual que chat de órdenes
-                    sendAuctionMessage(auction.id, { message: msg.message }).catch(() => {});
+                    // Persistir mensaje; esperamos el eco del servidor para evitar duplicados en prod.
+                    sendAuctionMessage(auction.id, { message: msg.message, clientId: msg.id }).catch(() => {});
                     sendWs({
                       type: "auction:chat",
                       auctionId: auction.id,
@@ -1257,10 +1266,9 @@ export default function Subasta() {
                       author: msg.author,
                       userId: msg.userId,
                       id: msg.id,
+                      clientId: msg.id,
                     });
                   }
-                  chatIdsRef.current.add(msg.id);
-                  setChatMessages((prev) => [...prev, msg]);
                   setChatInput("");
                 }}
               >

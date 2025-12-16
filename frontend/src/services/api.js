@@ -1,6 +1,13 @@
 ﻿import axios from "axios";
 
-const API_BASE_URL = import.meta.env.VITE_API_URL || "http://localhost:3001/api";
+const API_BASE_URL = (() => {
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  if (typeof window !== "undefined" && window.location) {
+    const origin = window.location.origin.replace(/\/+$/, "");
+    return `${origin}/api`;
+  }
+  return "http://localhost:3001/api";
+})();
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
@@ -113,7 +120,28 @@ export const createOrder = (arg) => {
 };
 export const listMyOrders = () => apiClient.get('/orders/mine');
 export const getOrderDetail = (id) => apiClient.get(`/orders/${id}`);
-export const startDelivery = (id, data = {}) => apiClient.post(`/orders/${id}/start-delivery`, data);
+export const startDelivery = (id, data = {}) => {
+  const files = Array.isArray(data.files) ? data.files.filter(Boolean) : [];
+  const note =
+    data.note ||
+    data.delivery_note ||
+    (typeof data.delivery_payload === "object" ? data.delivery_payload?.note || data.delivery_payload?.text : null);
+  const estimate = data.estimateHours ?? data.delivery_estimate_hours ?? data.estimate_hours;
+  if (files.length > 0 || note) {
+    const form = new FormData();
+    if (estimate != null) form.append("estimateHours", String(estimate));
+    if (note) form.append("delivery_note", note);
+    files.slice(0, 20).forEach((file) => form.append("evidence", file));
+    return apiClient.post(`/orders/${id}/start-delivery`, form, {
+      headers: { "Content-Type": "multipart/form-data" },
+    });
+  }
+  const body = { ...data };
+  if (estimate != null) body.estimateHours = estimate;
+  delete body.files;
+  delete body.delivery_note;
+  return apiClient.post(`/orders/${id}/start-delivery`, body);
+};
 export const deliverOrder = (id, payload = {}) => {
   const files = Array.isArray(payload.files) ? payload.files.filter(Boolean) : [];
   const note =
@@ -145,7 +173,11 @@ export const resolveDispute = (id, data) => apiClient.patch(`/disputes/${id}/res
 export const assignDisputeModerator = (id) => apiClient.post(`/disputes/${id}/assign`);
 
 // Chat
-export const listOrderMessages = (orderId) => apiClient.get(`/orders/${orderId}/messages`);
+export const listOrderMessages = (orderId, options = {}) => {
+  const params = {};
+  if (options.includeEvidence) params.include_evidence = true;
+  return apiClient.get(`/orders/${orderId}/messages`, { params });
+};
 export const sendOrderMessage = (orderId, { body, imageFile } = {}) => {
   const form = new FormData();
   if (body) form.append('body', body);

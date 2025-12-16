@@ -139,7 +139,8 @@ export async function createOrder(req, res, next) {
 export async function startDelivery(req, res, next) {
   const sellerId = req.user.id;
   const { id } = req.params;
-  const { estimateHours } = req.body || {};
+  const { estimateHours, delivery_payload, delivery_note } = req.body || {};
+  const files = Array.isArray(req.files) ? req.files : [];
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
@@ -152,12 +153,47 @@ export async function startDelivery(req, res, next) {
       throw Object.assign(new Error("No autorizado"), { status: 403 });
     }
     if (o.status !== "PAID_HELD") {
-      throw Object.assign(new Error("Solo puedes iniciar la entrega cuando el pago está retenido"), {
+      throw Object.assign(new Error("Solo puedes iniciar la entrega cuando el pago esta retenido"), {
         status: 409,
       });
     }
     const normalizedHours = normalizeHours(estimateHours, o.delivery_time_hours || AUTO_CONFIRM_DEFAULT_HOURS);
     const autoConfirmAt = new Date(Date.now() + normalizedHours * 60 * 60 * 1000);
+
+    let payload = null;
+    if (delivery_payload) {
+      if (typeof delivery_payload === "string") {
+        try {
+          payload = JSON.parse(delivery_payload);
+        } catch {
+          payload = { note: delivery_payload };
+        }
+      } else if (typeof delivery_payload === "object") {
+        payload = delivery_payload;
+      }
+    }
+    const note =
+      typeof delivery_note === "string" && delivery_note.trim().length > 0 ? delivery_note.trim() : payload?.note || null;
+    if (!payload && note) {
+      payload = { note };
+    } else if (payload && note && !payload.note) {
+      payload.note = note;
+    }
+
+    const filesSaved = [];
+    for (const file of files) {
+      const fileUrl = await buildDeliveryFileUrl(req, file);
+      if (!fileUrl) continue;
+      const { rows } = await client.query(
+        `INSERT INTO order_delivery_files(order_id, uploader_id, file_url, file_type)
+         VALUES ($1,$2,$3,$4)
+         RETURNING id, file_url, file_type, created_at`,
+        [id, sellerId, fileUrl, file.mimetype || null]
+      );
+      filesSaved.push(rows[0]);
+    }
+    const evidenceNote = payload?.note || payload?.text || payload?.message || null;
+    const hasEvidence = filesSaved.length > 0 || Boolean(evidenceNote);
 
     await client.query(
       `UPDATE orders
@@ -165,13 +201,26 @@ export async function startDelivery(req, res, next) {
            delivery_started_at=now(),
            delivery_estimate_hours=$2,
            auto_confirm_at=$3,
+           delivery_payload=$4,
+           has_evidence = has_evidence OR $5,
            updated_at=now()
        WHERE id=$1`,
-      [id, normalizedHours, autoConfirmAt]
+      [id, normalizedHours, autoConfirmAt, payload || o.delivery_payload || null, hasEvidence]
     );
 
-    const systemMessage = await insertSystemMessage(client, id, sellerId, "El vendedor inició la entrega.");
-    await logAudit(sellerId, "ORDER_START_DELIVERY", "order", id, { estimate_hours: normalizedHours });
+    const systemMessage = await insertSystemMessage(
+      client,
+      id,
+      sellerId,
+      hasEvidence
+        ? "El vendedor inicio la entrega y adjunto evidencia inicial."
+        : "El vendedor inicio la entrega."
+    );
+    await logAudit(sellerId, "ORDER_START_DELIVERY", "order", id, {
+      estimate_hours: normalizedHours,
+      evidence_files: filesSaved.length,
+      evidence_note: evidenceNote || null,
+    });
     await client.query("COMMIT");
 
     try {
@@ -179,7 +228,14 @@ export async function startDelivery(req, res, next) {
       notifyUsers([o.buyer_id, o.seller_id], { type: "ORDER_MESSAGE", order_id: id, message: systemMessage });
     } catch {}
 
-    return res.json({ ok: true, auto_confirm_at: autoConfirmAt.toISOString(), estimate_hours: normalizedHours });
+    return res.json({
+      ok: true,
+      auto_confirm_at: autoConfirmAt.toISOString(),
+      estimate_hours: normalizedHours,
+      delivery_payload: payload || o.delivery_payload || null,
+      delivery_files: filesSaved,
+      has_evidence: hasEvidence || o.has_evidence,
+    });
   } catch (err) {
     try {
       await client.query("ROLLBACK");
@@ -226,6 +282,7 @@ export async function deliverOrder(req, res, next) {
     if (!payload && note) {
       payload = { note };
     }
+    const noteEvidence = payload?.note || payload?.text || payload?.message || null;
 
     const filesSaved = [];
     for (const file of files) {
@@ -240,7 +297,7 @@ export async function deliverOrder(req, res, next) {
       filesSaved.push(rows[0]);
     }
 
-    const hasEvidence = filesSaved.length > 0;
+    const hasEvidence = filesSaved.length > 0 || Boolean(noteEvidence);
     const upd = await client.query(
       `UPDATE orders
        SET status='DELIVERED_BY_SELLER',
@@ -492,7 +549,7 @@ export async function getOrderDetail(req, res, next) {
     const allowedRatingStatuses = new Set(["CONFIRMED_BY_BUYER", "RELEASED", "REFUNDED", "CANCELLED"]);
     const viewerIsParty = String(o.buyer_id) === String(userId) || String(o.seller_id) === String(userId);
     const viewerCanRate = viewerIsParty && allowedRatingStatuses.has(o.status) && !viewerRatingRow;
-    const canViewEvidence = isSeller || isModerator || isSupportUser;
+    const canViewEvidence = isSeller || isBuyer || isModerator || isSupportUser;
 
     const listingInfo = {
       id: o.listing_id,
@@ -520,6 +577,29 @@ export async function getOrderDetail(req, res, next) {
       fee_breakdown?.base_amount ??
       null;
 
+    const sellerEvidence = (() => {
+      if (!canViewEvidence) return null;
+      const payload = o.delivery_payload || {};
+      const evidenceText =
+        typeof payload === "string" ? payload : payload?.note || payload?.text || payload?.message || null;
+      const deliveryImages = (deliveryFiles.rows || []).map((f) => ({
+        id: f.id,
+        url: f.file_url,
+        type: f.file_type,
+        created_at: f.created_at,
+      }));
+      const hasEvidence = Boolean((evidenceText && evidenceText.trim().length > 0) || deliveryImages.length > 0);
+      if (!hasEvidence) return null;
+      return {
+        // evidencia del vendedor en chat de disputa para admin
+        text: evidenceText || null,
+        payload: payload || null,
+        images: deliveryImages,
+        created_at:
+          deliveryImages[0]?.created_at || o.delivery_started_at || o.updated_at || o.created_at || null,
+      };
+    })();
+
     return res.json({
       ...o,
       price_base,
@@ -540,6 +620,7 @@ export async function getOrderDetail(req, res, next) {
       can_view_delivery_files: canViewEvidence,
       listing: listingInfo,
       delivery_files: canViewEvidence ? deliveryFiles.rows : [],
+      seller_evidence: sellerEvidence,
       dispute: disputePayload,
       viewer_role: isBuyer
         ? "buyer"
@@ -688,8 +769,6 @@ export default {
 # Disputar (comprador)
 # http POST :3001/api/orders/1/dispute Authorization:"Bearer <jwt>" reason="No funciona" evidence_url="https://..."
 */
-
-
 
 
 

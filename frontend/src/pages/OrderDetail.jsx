@@ -137,6 +137,8 @@ export default function OrderDetail() {
   const [disputeModal, setDisputeModal] = useState({ open: false, reason: "", busy: false, error: null });
   const [msgLoading, setMsgLoading] = useState(true);
   const [msgError, setMsgError] = useState("");
+  const [sellerEvidence, setSellerEvidence] = useState(null);
+  const [evidencePreview, setEvidencePreview] = useState(null);
   const [refreshBusy, setRefreshBusy] = useState(false);
   const msgListRef = useRef(null);
   const navigate = useNavigate();
@@ -235,9 +237,13 @@ export default function OrderDetail() {
     try {
       const { data } = await getOrderDetail(id);
       setOrder(data);
+      setSellerEvidence(evidenceFromOrder(data));
       if (data?.delivery_payload?.note) setDeliveryNote(data.delivery_payload.note);
     } catch (err) {
-      if (!silent) setOrder(null);
+      if (!silent) {
+        setOrder(null);
+        setSellerEvidence(null);
+      }
     } finally {
       if (!silent) setLoading(false);
     }
@@ -247,8 +253,16 @@ export default function OrderDetail() {
     setMsgLoading(true);
     setMsgError("");
     try {
-      const { data } = await listOrderMessages(order.id);
-      setMessages(Array.isArray(data) ? data : []);
+      const shouldIncludeEvidence = Boolean(order?.dispute && isSupportUser);
+      const { data } = await listOrderMessages(order.id, { includeEvidence: shouldIncludeEvidence });
+      const parsedMessages = Array.isArray(data) ? data : data?.messages || [];
+      setMessages(parsedMessages);
+      if (!Array.isArray(data) && data?.seller_evidence) {
+        const normalized = normalizeEvidence(data.seller_evidence);
+        if (normalized) setSellerEvidence(normalized);
+      } else if (shouldIncludeEvidence) {
+        setSellerEvidence((prev) => prev || evidenceFromOrder(order));
+      }
     } catch (err) {
       const status = err?.response?.status;
       if (status === 403) {
@@ -482,6 +496,57 @@ export default function OrderDetail() {
     }
   };
 
+  const normalizeEvidence = (raw) => {
+    if (!raw) return null;
+    const textCandidates = [
+      raw.text,
+      raw.note,
+      raw.delivery_note,
+      raw?.payload?.note,
+      raw?.payload?.text,
+      raw?.delivery_payload?.note,
+      raw?.delivery_payload?.text,
+      typeof raw === "string" ? raw : null,
+    ];
+    const text = textCandidates.find((t) => typeof t === "string" && t.trim().length > 0);
+    const imagesSrc = Array.isArray(raw.images)
+      ? raw.images
+      : Array.isArray(raw.delivery_files)
+      ? raw.delivery_files
+      : Array.isArray(raw.files)
+      ? raw.files
+      : [];
+    const images = imagesSrc
+      .filter(Boolean)
+      .map((img) => ({
+        id: img.id || img.file_url || img.url,
+        url: img.url || img.file_url,
+        type: img.type || img.file_type || null,
+        created_at: img.created_at || null,
+      }))
+      .filter((img) => img.url);
+    const createdAt =
+      raw.created_at || images[0]?.created_at || raw.delivery_started_at || raw.updated_at || null;
+    const hasEvidence = Boolean((text && text.trim().length > 0) || images.length > 0);
+    return hasEvidence ? { text: text ? text.trim() : null, images, created_at: createdAt } : null;
+  };
+
+  const evidenceFromOrder = (data) =>
+    normalizeEvidence(
+      data?.seller_evidence || {
+        delivery_payload: data?.delivery_payload,
+        images: data?.delivery_files || [],
+        delivery_started_at: data?.delivery_started_at,
+        updated_at: data?.updated_at,
+      }
+    );
+
+  const resolveEvidenceUrl = (url) => {
+    if (!url) return "";
+    if (url.startsWith("/uploads")) return `${API_ORIGIN}${url}`;
+    return url;
+  };
+
   const ratingStars = (value) => {
     const total = 5;
     const normalized = Math.max(0, Math.min(total, Math.round(Number(value) || 0)));
@@ -608,6 +673,58 @@ export default function OrderDetail() {
           </div>
         )}
       </div>
+    );
+  };
+  const renderSellerEvidence = () => {
+    if (!order?.dispute || !isSupportUser) return null;
+    const evidence = sellerEvidence;
+    const hasImages = Boolean(evidence?.images?.length);
+    const createdAt = formatDateTime(evidence?.created_at);
+    return (
+      <Card className="border-amber-200 bg-amber-50">
+        <CardBody className="space-y-3">
+          <div className="flex items-start justify-between gap-2">
+            <div>
+              <p className="text-xs font-semibold uppercase text-amber-700">Evidencia del vendedor</p>
+              <p className="text-sm text-amber-800">Capturada al marcar la entrega</p>
+            </div>
+            {createdAt && <span className="text-[11px] font-semibold text-amber-700">Subida el {createdAt}</span>}
+          </div>
+          {evidence ? (
+            <>
+              {evidence.text && (
+                <div className="rounded-lg border border-amber-200 bg-white px-3 py-2 text-sm text-slate-800">
+                  {evidence.text}
+                </div>
+              )}
+              {hasImages ? (
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                  {evidence.images.map((img) => (
+                    <button
+                      type="button"
+                      key={img.id || img.url}
+                      className="group overflow-hidden rounded border border-slate-200 bg-white"
+                      onClick={() => setEvidencePreview(resolveEvidenceUrl(img.url))}
+                    >
+                      <img
+                        src={resolveEvidenceUrl(img.url)}
+                        alt="Evidencia"
+                        className="h-24 w-full object-cover transition group-hover:scale-105"
+                      />
+                    </button>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-sm text-slate-600">No hay imagenes adjuntas.</p>
+              )}
+            </>
+          ) : (
+            <p className="text-sm text-slate-600">
+              El vendedor no ha subido evidencia vinculada a esta entrega.
+            </p>
+          )}
+        </CardBody>
+      </Card>
     );
   };
   const renderDisputeBlock = () => {
@@ -975,6 +1092,7 @@ export default function OrderDetail() {
         </Card>
 
         <div className="space-y-4">
+          {renderSellerEvidence()}
           <Card>
             <CardBody className="space-y-3">
               <h3 className="text-sm font-semibold text-slate-900">Pagos y seguridad</h3>
@@ -990,6 +1108,31 @@ export default function OrderDetail() {
           {renderRating()}
         </div>
       </div>
+
+      {evidencePreview && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/70 px-4">
+          <button
+            type="button"
+            className="absolute inset-0"
+            onClick={() => setEvidencePreview(null)}
+            aria-label="Cerrar vista de evidencia"
+          />
+          <div className="relative max-h-[90vh] w-full max-w-4xl overflow-hidden rounded-xl bg-white p-4 shadow-2xl">
+            <button
+              type="button"
+              className="absolute right-2 top-2 rounded-full bg-slate-900 px-2 py-1 text-sm font-semibold text-white shadow"
+              onClick={() => setEvidencePreview(null)}
+            >
+              ×
+            </button>
+            <img
+              src={evidencePreview}
+              alt="Evidencia de entrega"
+              className="max-h-[80vh] w-full rounded object-contain"
+            />
+          </div>
+        </div>
+      )}
 
       <ActionModal
         open={confirmModal.open}
@@ -1062,6 +1205,3 @@ export default function OrderDetail() {
     </div>
   );
 }
-
-
-

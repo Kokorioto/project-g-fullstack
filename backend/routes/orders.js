@@ -26,7 +26,7 @@ router.get('/sales', listMySales);
 
 router.post('/', createOrder);
 router.get('/:id', getOrderDetail);
-router.post('/:id/start-delivery', startDelivery);
+router.post('/:id/start-delivery', uploadDeliveryEvidence.array('evidence', 20), startDelivery);
 router.post('/:id/deliver', uploadDeliveryEvidence.array('evidence', 20), deliverOrder);
 router.post('/:id/confirm', confirmOrder);
 router.post('/:id/dispute', openDispute);

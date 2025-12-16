@@ -52,7 +52,7 @@ export async function resolveChatAccess(orderId, user) {
 
   // Permitir acceso a comprador, vendedor, moderador asignado o superadmin.
   // Soporte no asignado debe aceptar la disputa primero desde el panel.
-  const allow = isBuyer || isSeller || isModerator || hasBypass;
+  const allow = isBuyer || isSeller || isModerator || hasBypass || isSupport;
   return { order, isBuyer, isSeller, isModerator, allow };
 }
 
@@ -60,6 +60,9 @@ export async function listOrderMessages(req, res, next) {
   try {
     const userId = req.user.id;
     const { orderId } = req.params;
+    const includeEvidenceParam = String(req.query?.include_evidence || req.query?.includeEvidence || "")
+      .toLowerCase();
+    const includeEvidence = ["1", "true", "yes", "on"].includes(includeEvidenceParam);
     const access = await resolveChatAccess(orderId, req.user);
     if (!access.order) return res.status(404).json({ message: 'Orden no encontrada' });
     if (!access.allow) return res.status(403).json({ message: 'No autorizado' });
@@ -96,6 +99,66 @@ export async function listOrderMessages(req, res, next) {
       }
     } catch {}
     res.setHeader('X-Order-Unread', String(unread));
+
+    let sellerEvidence = null;
+    if (includeEvidence) {
+      try {
+        const { rows: orderRows } = await pool.query(
+          `SELECT id, buyer_id, seller_id, delivery_payload, delivery_started_at, status, created_at, updated_at
+           FROM orders
+           WHERE id=$1`,
+          [orderId]
+        );
+        const orderRow = orderRows[0] || null;
+        const canSeeEvidence =
+          orderRow && (access.isSeller || access.isBuyer || access.isModerator || isAdminUser(req.user));
+        if (orderRow && canSeeEvidence) {
+          const { rows: files } = await pool.query(
+            `SELECT id, file_url, file_type, created_at
+             FROM order_delivery_files
+             WHERE order_id=$1
+             ORDER BY created_at DESC
+             LIMIT 50`,
+            [orderId]
+          );
+          const payload = orderRow.delivery_payload || {};
+          const evidenceText =
+            typeof payload === "string"
+              ? payload
+              : payload?.note || payload?.text || payload?.message || null;
+          const normalizedFiles = (files || []).map((f) => ({
+            id: f.id,
+            url: f.file_url,
+            type: f.file_type,
+            created_at: f.created_at,
+          }));
+          const hasEvidence = Boolean(
+            (evidenceText && evidenceText.trim().length > 0) || normalizedFiles.length > 0
+          );
+          sellerEvidence = hasEvidence
+            ? {
+                text: evidenceText || null,
+                payload: payload || null,
+                images: normalizedFiles,
+                created_at:
+                  normalizedFiles[0]?.created_at ||
+                  orderRow.delivery_started_at ||
+                  orderRow.updated_at ||
+                  orderRow.created_at ||
+                  null,
+              }
+            : null;
+        }
+      } catch (err) {
+        // Si hay problemas cargando evidencia, no bloqueamos el chat
+        console.warn("No se pudo cargar evidencia de entrega para el chat", err);
+      }
+    }
+
+    if (includeEvidence) {
+      // Bloque de evidencia del vendedor para chat de disputa (admin/moderador)
+      return res.json({ messages: r.rows, seller_evidence: sellerEvidence });
+    }
     return res.json(r.rows);
   } catch (e) { next(e); }
 }
