@@ -11,10 +11,9 @@ import {
   setAuctionPreview as setAuctionPreviewApi,
   startAuction as startAuctionApi,
   getAuction as getAuctionApi,
-  // INICIO CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+  // INICIO CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
   listAuctionMessages,
-  sendAuctionMessage,
-  // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+  // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
 } from "../services/api";
 import apiClient from "../services/api";
 
@@ -78,16 +77,16 @@ const adaptAuction = (raw) => {
 };
 
 const initialChat = [
-  { id: 1, author: "Sistema", message: "La sala de subastas está lista para comenzar.", timestamp: new Date() },
+  { id: 1, author: "Sistema", message: "La sala de subastas esta lista para comenzar.", timestamp: new Date() },
   {
     id: 2,
     author: "Moderador",
-    message: "Recuerda respetar el incremento mínimo y mantener el chat cordial.",
+    message: "Recuerda respetar el incremento mi­nimo y mantener el chat cordial.",
     timestamp: new Date(),
   },
 ];
 
-const reportReasons = ["Contenido inapropiado", "Insultos / acoso", "Spam / autopromoción", "Otro"];
+const reportReasons = ["Contenido inapropiado", "Insultos / acoso", "Spam / autopromocion", "Otro"];
 
 const persistChatHistory = (auctionId, messages) => {
   if (typeof window === "undefined" || !auctionId) return;
@@ -149,6 +148,17 @@ const normalizeDisplayName = (value) => {
   const at = raw.indexOf("@");
   if (at > 0) return raw.slice(0, at);
   return raw;
+};
+
+const resolveHostName = (auction, viewerId, viewerName) => {
+  if (!auction) return "Subastador";
+  const explicit = auction.host || auction.host_name || auction.hostName;
+  if (explicit) return normalizeDisplayName(explicit);
+  if (auction.hostId && viewerId && auction.hostId === viewerId && viewerName) {
+    // Cuando el host es el usuario actual, usa su nombre legible.
+    return normalizeDisplayName(viewerName);
+  }
+  return "Subastador";
 };
 
 const persistStreamState = (auctionId, mode) => {
@@ -267,6 +277,10 @@ export default function Subasta() {
   );
   const requireLogin = useMemo(() => !user || !token, [user, token]);
   const isHost = useMemo(() => !!auction && viewerId && auction.hostId === viewerId, [auction, viewerId]);
+  const hostDisplayName = useMemo(
+    () => resolveHostName(auction, viewerId, viewerName),
+    [auction, viewerId, viewerName]
+  );
   const isPro = (user?.premium_plan || user?.premiumPlan || "free") === "pro";
   const canHost = isPro && !requireLogin;
 
@@ -303,7 +317,7 @@ export default function Subasta() {
     }
   };
 
-  // INICIO CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+  // INICIO CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
   const loadAuctionMessages = async () => {
     if (!auction?.id) return;
     try {
@@ -329,7 +343,7 @@ export default function Subasta() {
       /* ignore */
     }
   };
-  // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+  // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
 
   const loadLiveAuction = async () => {
     setLoading(true);
@@ -338,7 +352,7 @@ export default function Subasta() {
       const normalized = Array.isArray(data) ? data.map(adaptAuction).filter(Boolean) : [];
       setLiveAuctions(normalized);
       const nextSelected = (() => {
-        // Si el anfitrión tiene una subasta activa, reanudarla
+        // Si el anfitriÃ³n tiene una subasta activa, reanudarla
         const mine = viewerId ? normalized.find((a) => a.hostId === viewerId) : null;
         if (mine) return mine.id;
         // Si hay stream pendiente guardado, intenta reanudarlo
@@ -352,7 +366,7 @@ export default function Subasta() {
           const still = normalized.find((a) => a.id === auction.id);
           if (still) return still.id;
         }
-        // Caso por defecto: no autoseleccionar, dejar en página de exploración
+        // Caso por defecto: no autoseleccionar, dejar en pagina de exploraciÃ³n
         return null;
       })();
       if (nextSelected) {
@@ -385,7 +399,7 @@ export default function Subasta() {
       chatIdsRef.current = new Set((chatMessages || []).map((m) => m.id));
     }
   }, [auction, isHost]);
-  // CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE ÓRDENES
+  // CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
   useEffect(() => {
     if (!auction?.id) return undefined;
     loadAuctionMessages();
@@ -711,7 +725,7 @@ export default function Subasta() {
         try {
           await setAuctionPreviewApi(auction.id, dataUrl);
         } catch (err) {
-          console.warn("No se pudo enviar la previsualización de la subasta", err?.message || err);
+          console.warn("No se pudo enviar la previsualizacion de la subasta", err?.message || err);
         }
       }
     }
@@ -720,7 +734,7 @@ export default function Subasta() {
 
   const startLocalStream = async (mode = setup.streamMode) => {
     if (typeof navigator === "undefined" || !navigator.mediaDevices) {
-      setStreamError("Tu navegador no soporta compartir pantalla o cámara.");
+      setStreamError("Tu navegador no soporta compartir pantalla o camara.");
       throw new Error("No hay soporte de captura multimedia.");
     }
     setIsStreamLoading(true);
@@ -755,7 +769,7 @@ export default function Subasta() {
       setAuction((prev) => (prev ? { ...prev, streamMode: mode } : prev));
       setTimeout(() => capturePreview(true), 200);
     } catch (err) {
-      setStreamError(err?.message || "No pudimos iniciar la transmisión.");
+      setStreamError(err?.message || "No pudimos iniciar la transmision.");
       throw err;
     } finally {
       setIsStreamLoading(false);
@@ -830,7 +844,7 @@ export default function Subasta() {
         {
           id: Date.now(),
           author: "Sistema",
-          message: `${viewerName} inició una subasta en vivo con inicio en ${currencyFormatter.format(payload.start_amount)}.`,
+          message: `${viewerName} inicia una subasta en vivo con inicio en ${currencyFormatter.format(payload.start_amount)}.`,
           timestamp: new Date(),
         },
       ]);
@@ -867,7 +881,7 @@ export default function Subasta() {
     if (!auction || isHost) return;
     const parsed = Math.round(Number(amount) || 0);
     if (!parsed || parsed < auction.currentBid + auction.increment) {
-      addToast("La puja debe ser mayor o igual al mínimo permitido.", "warning");
+      addToast("La puja debe ser mayor o igual al mi­nimo permitido.", "warning");
       return;
     }
     setConfirmingBid(parsed);
@@ -922,11 +936,11 @@ export default function Subasta() {
     setStreamReportOpen(false);
   };
 
-  // CORRECCIÓN SINTAXIS BLOQUE SUBASTADOR
+  // CORRECCIÃ“N SINTAXIS BLOQUE SUBASTADOR
   const livePlaceholder =
     auction?.streamMode === "camera"
-      ? `Subastador: ${auction?.host || "Subastador"} está usando su cámara en directo.`
-      : `Subastador: ${auction?.host || "Subastador"} está compartiendo su pantalla en directo.`;
+      ? `Subastador: ${hostDisplayName} esta usando su camara en directo.`
+      : `Subastador: ${hostDisplayName} esta compartiendo su pantalla en directo.`;
 
   useEffect(() => {
     if (!auction?.id) return;
@@ -964,10 +978,10 @@ export default function Subasta() {
   return (
     <div className="max-w-6xl mx-auto px-4 py-8 space-y-6">
       <header className="space-y-2">
-        <p className="text-sm font-semibold text-indigo-500 uppercase tracking-wide">Subasta en línea</p>
+        <p className="text-sm font-semibold text-indigo-500 uppercase tracking-wide">Subasta en linea</p>
         <h1 className="text-3xl font-semibold text-slate-900">Transmite y recibe pujas en vivo</h1>
         <p className="text-sm text-slate-600">
-          Organiza subastas en directo para tus ítems o servicios gamer y permite que la comunidad participe con
+          Organiza subastas en directo para tus i­tems o servicios gamer y permite que la comunidad participe con
           incrementos guiados.
         </p>
       </header>
@@ -987,7 +1001,7 @@ export default function Subasta() {
                     {auction.title || "Subasta en vivo"}
                   </h2>
                   <p className="text-sm text-slate-500">
-                    {auction.host} está compartiendo {auction.streamMode === "screen" ? "pantalla" : "cámara"} ·{" "}
+                    {hostDisplayName} esta compartiendo {auction.streamMode === "screen" ? "pantalla" : "camara"} ·{" "}
                     <Countdown endsAt={auction.endsAt} />
                   </p>
                   {auction.hostId && (
@@ -1019,7 +1033,7 @@ export default function Subasta() {
                     En vivo · {auction.viewerCount || 0} viendo
                   </div>
                   <div className="absolute bottom-3 left-3 text-xs text-white/80 bg-black/40 rounded-full px-3 py-1">
-                    {auction.streamMode === "screen" ? "Compartiendo pantalla" : "Mostrando cámara"}
+                    {auction.streamMode === "screen" ? "Compartiendo pantalla" : "Mostrando camara"}
                   </div>
                   <div className="absolute top-3 right-3">
                     <button
@@ -1027,7 +1041,7 @@ export default function Subasta() {
                       onClick={() => setStreamReportOpen((p) => !p)}
                       className="rounded-full bg-black/60 text-white px-3 py-1 text-xs font-semibold hover:bg-black/80"
                     >
-                      ⋯ Reportar
+                      ‹¯ Reportar
                     </button>
                     {streamReportOpen && (
                       <div className="absolute right-0 mt-2 w-48 rounded-lg bg-white border shadow-lg z-20">
@@ -1095,7 +1109,7 @@ export default function Subasta() {
                       disabled={isStreamLoading}
                       className="rounded-full border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-60"
                     >
-                      Cambiar a cámara
+                      Cambiar a camara
                     </button>
                   </>
                 )}
@@ -1136,7 +1150,7 @@ export default function Subasta() {
                     </div>
                   </div>
                 ) : !user ? (
-                  <p className="text-sm text-rose-500">Debes iniciar sesión para pujar.</p>
+                  <p className="text-sm text-rose-500">Debes iniciar sesion para pujar.</p>
                 ) : (
                   <p className="text-sm text-slate-500">Eres el subastador, solo los espectadores pueden pujar.</p>
                 )}
@@ -1145,10 +1159,10 @@ export default function Subasta() {
               <div className="mt-6">
                 <div className="flex items-center justify-between mb-3">
                   <p className="text-sm font-semibold text-slate-700">Historial de pujas</p>
-                  <p className="text-xs text-slate-400">Últimas {auction.bids.length} pujas</p>
+                  <p className="text-xs text-slate-400">Ultimas {auction.bids.length} pujas</p>
                 </div>
                 {auction.bids.length === 0 ? (
-                  <p className="text-sm text-slate-500">Aún no hay pujas. Sé el primero en participar.</p>
+                  <p className="text-sm text-slate-500">Aun no hay pujas. Se el primero en participar.</p>
                 ) : (
                   <ul className="space-y-2">
                     {auction.bids.map((bid, idx) => (
@@ -1187,7 +1201,7 @@ export default function Subasta() {
                     to="/subasta"
                     className="rounded-xl bg-slate-100 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-200"
                   >
-                    Configurar transmisión
+                    Configurar transmision
                   </Link>
                 </div>
               )}
@@ -1222,7 +1236,7 @@ export default function Subasta() {
                           className="rounded-full px-2 py-1 hover:text-rose-500"
                           aria-label={`Reportar a ${msg.author}`}
                         >
-                          ⋯
+                          ¯
                         </button>
                         {chatReportOpenId === msg.id && (
                           <div className="absolute right-0 mt-1 w-44 rounded-lg border border-rose-100 bg-white shadow-lg z-10">
@@ -1257,8 +1271,7 @@ export default function Subasta() {
                     timestamp: new Date(),
                   };
                   if (auction?.id) {
-                    // Persistir mensaje; esperamos el eco del servidor para evitar duplicados en prod.
-                    sendAuctionMessage(auction.id, { message: msg.message, clientId: msg.id }).catch(() => {});
+                    // Enviar solo por WS; el servidor guarda y hace broadcast. Evitamos doble emisión/duplicados.
                     sendWs({
                       type: "auction:chat",
                       auctionId: auction.id,
@@ -1296,7 +1309,7 @@ export default function Subasta() {
             <p className="text-sm font-semibold text-indigo-500 uppercase tracking-wide">Explora subastas en vivo</p>
             <h2 className="text-2xl font-semibold text-slate-900">Busca tu mejor subasta</h2>
             <p className="text-sm text-slate-500">
-              Todos pueden ver y pujar en las subastas activas. Si tienes Plan Pro podrás crear tu propia sala.
+              Todos pueden ver y pujar en las subastas activas. Si tienes Plan Pro podras crear tu propia sala.
             </p>
           </div>
 
@@ -1312,7 +1325,7 @@ export default function Subasta() {
               to="/catalogo"
               className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100"
             >
-              Ir al catálogo
+              Ir al catalogo
             </Link>
             {canHost && (
               <button
@@ -1320,13 +1333,13 @@ export default function Subasta() {
                 onClick={() => setShowSetup((v) => !v)}
                 className="rounded-xl bg-indigo-600 px-4 py-2 text-sm font-semibold text-white hover:bg-indigo-500"
               >
-                {showSetup ? "Ocultar configuración" : "Crear subasta"}
+                {showSetup ? "Ocultar configuracion" : "Crear subasta"}
               </button>
             )}
           </div>
 
           {liveAuctions.length === 0 ? (
-            <p className="text-sm text-slate-500">Aún no hay subastas activas.</p>
+            <p className="text-sm text-slate-500">Aun no hay subastas activas.</p>
           ) : (
             <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
               {liveAuctions.map((a) => (
@@ -1343,11 +1356,11 @@ export default function Subasta() {
                   <div className="relative">
                     <img
                       src={a.previewImage || ""}
-                      alt={a.title || a.host || "Subasta en vivo"}
+                      alt={a.title || resolveHostName(a, viewerId, viewerName) || "Subasta en vivo"}
                       className="h-32 w-full object-cover"
                     />
                     <span className="absolute top-2 left-2 rounded-full bg-emerald-500 px-3 py-1 text-[11px] font-semibold text-white shadow">
-                      En vivo · {a.viewerCount || 0}
+                      En vivo  {a.viewerCount || 0}
                     </span>
                   </div>
                   <div className="space-y-1 p-3">
@@ -1355,10 +1368,10 @@ export default function Subasta() {
                       {a.title || "Subasta en vivo"}
                     </p>
                     <p className="text-sm font-semibold text-slate-900">
-                      {a.host || "Subastador"} · {currencyFormatter.format(a.currentBid || a.startAmount || 0)}
+                      {resolveHostName(a, viewerId, viewerName)}  {currencyFormatter.format(a.currentBid || a.startAmount || 0)}
                     </p>
                     <p className="text-xs text-slate-500">
-                      Incremento mínimo: {currencyFormatter.format(a.increment || 0)}
+                      Incremento mi­nimo: {currencyFormatter.format(a.increment || 0)}
                     </p>
                   </div>
                 </button>
@@ -1370,7 +1383,7 @@ export default function Subasta() {
             <div className="border border-slate-200 rounded-2xl p-4 space-y-3 bg-slate-50">
               <div className="grid gap-3 sm:grid-cols-2">
                 <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-700">Título de la subasta</label>
+                  <label className="block text-sm font-semibold text-slate-700">Ti­tulo de la subasta</label>
                   <input
                     type="text"
                     value={setup.title}
@@ -1393,7 +1406,7 @@ export default function Subasta() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-700">Incremento mínimo (CLP)</label>
+                  <label className="block text-sm font-semibold text-slate-700">Incremento mi­nimo (CLP)</label>
                   <input
                     type="number"
                     min={500}
@@ -1404,7 +1417,7 @@ export default function Subasta() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-700">Duración (minutos, entero)</label>
+                  <label className="block text-sm font-semibold text-slate-700">Duracion (minutos, entero)</label>
                   <input
                     type="number"
                     min={5}
@@ -1417,14 +1430,14 @@ export default function Subasta() {
                   />
                 </div>
                 <div className="space-y-2">
-                  <label className="block text-sm font-semibold text-slate-700">Modo de transmisión</label>
+                  <label className="block text-sm font-semibold text-slate-700">Modo de transmision</label>
                   <select
                     value={setup.streamMode}
                     onChange={(e) => setSetup((p) => ({ ...p, streamMode: e.target.value }))}
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
                     <option value="screen">Compartir pantalla</option>
-                    <option value="camera">Mostrar cámara</option>
+                    <option value="camera">Mostrar camara</option>
                   </select>
                 </div>
               </div>
@@ -1443,10 +1456,10 @@ export default function Subasta() {
                   disabled={isStreamLoading}
                   className="rounded-xl bg-slate-100 px-6 py-3 text-sm font-semibold text-slate-700 hover:bg-slate-200 disabled:opacity-60"
                 >
-                  Probar {setup.streamMode === "screen" ? "pantalla" : "cámara"}
+                  Probar {setup.streamMode === "screen" ? "pantalla" : "camara"}
                 </button>
                 <Link to="/planes" className="text-sm font-semibold text-slate-600 hover:text-slate-800">
-                  Conoce cómo mejorar tus subastas →
+                  Conoce como mejorar tus subastas’
                 </Link>
               </div>
               {streamError && <p className="text-sm text-rose-600">{streamError}</p>}

@@ -397,7 +397,9 @@ export async function startAuction(req, res, next) {
 
 
 
-    const displayName = req.user?.nombre || req.user?.username || "Anfitrion";
+    // nombre visible del subastador (preferir nombre/username, luego parte del email, evitar texto genérico)
+    const emailLocal = (req.user?.email || "").split("@")[0] || null;
+    const displayName = req.user?.nombre || req.user?.username || emailLocal || `Usuario-${String(hostId).slice(0, 6)}`;
 
     const attempts = [
 
@@ -1456,6 +1458,5 @@ export default {
   leaveAuctionView,
 
 };
-
 
 
