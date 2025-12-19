@@ -28,6 +28,7 @@ import TermsAndConditions from './pages/TermsAndConditions.jsx';
 import MainLayout from './components/layout/MainLayout';
 import Home from './pages/Home.jsx';
 import { ENABLE_PURCHASE_ORDERS } from './config/features.js';
+import ProtectedRoute from './components/ProtectedRoute.jsx';
 
 export default function App() {
   const { user } = useAuth();
@@ -42,30 +43,135 @@ export default function App() {
           <Route path="/catalogo" element={<Catalogo />} />
           <Route path="/login" element={user ? <Navigate to="/" /> : <Login />} />
           <Route path="/register" element={user ? <Navigate to="/" /> : <Register />} />
-          <Route path="/dashboard" element={user ? <Dashboard /> : <Navigate to="/login" />} />
-          <Route path="/publicar" element={user ? <PublicarProducto /> : <Navigate to="/login" />} />
+          <Route
+            path="/dashboard"
+            element={(
+              <ProtectedRoute>
+                <Dashboard />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/publicar"
+            element={(
+              <ProtectedRoute>
+                <PublicarProducto />
+              </ProtectedRoute>
+            )}
+          />
           <Route path="/productos/:id" element={<ProductDetail />} />
-          <Route path="/orden/:id" element={user ? <OrderDetail /> : <Navigate to="/login" />} />
+          <Route
+            path="/orden/:id"
+            element={(
+              <ProtectedRoute>
+                <OrderDetail />
+              </ProtectedRoute>
+            )}
+          />
           {/* INICIO CAMBIO ELIMINAR CARRITO: rutas de carrito/checkout removidas */}
           {/* FIN CAMBIO ELIMINAR CARRITO */}
-          <Route path="/perfil" element={user ? <Perfil /> : <Navigate to="/login" />} />
+          <Route
+            path="/perfil"
+            element={(
+              <ProtectedRoute>
+                <Perfil />
+              </ProtectedRoute>
+            )}
+          />
           <Route path="/pago" element={<PaymentResult />} />
           <Route path="/payment-result" element={<PaymentResult />} />
-          <Route path="/notificaciones" element={user ? <Notifications /> : <Navigate to="/login" />} />
-          <Route path="/compras" element={user ? <OrdersMine /> : <Navigate to="/login" />} />
-          <Route path="/ventas" element={user ? <OrdersSales /> : <Navigate to="/login" />} />
+          <Route
+            path="/notificaciones"
+            element={(
+              <ProtectedRoute>
+                <Notifications />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/compras"
+            element={(
+              <ProtectedRoute>
+                <OrdersMine />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/ventas"
+            element={(
+              <ProtectedRoute>
+                <OrdersSales />
+              </ProtectedRoute>
+            )}
+          />
           {ENABLE_PURCHASE_ORDERS && (
-            <Route path="/buy-orders" element={user ? <BuyOrders /> : <Navigate to="/login" />} />
+            <Route
+              path="/buy-orders"
+              element={(
+                <ProtectedRoute>
+                  <BuyOrders />
+                </ProtectedRoute>
+              )}
+            />
           )}
-          <Route path="/admin" element={isAdmin ? <AdminPanel /> : <Navigate to="/" />} />
-          <Route path="/admin/disputas" element={canModerate ? <DisputesPanel /> : <Navigate to="/" />} />
-          <Route path="/admin/retiros" element={isAdmin ? <AdminPayouts /> : <Navigate to="/" />} />
+          <Route
+            path="/admin"
+            element={(
+              <ProtectedRoute>
+                {isAdmin ? <AdminPanel /> : <Navigate to="/" />}
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/admin/disputas"
+            element={(
+              <ProtectedRoute>
+                {canModerate ? <DisputesPanel /> : <Navigate to="/" />}
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/admin/retiros"
+            element={(
+              <ProtectedRoute>
+                {isAdmin ? <AdminPayouts /> : <Navigate to="/" />}
+              </ProtectedRoute>
+            )}
+          />
           <Route path="/soporte" element={<Soporte />} />
           <Route path="/perfil-publico/:id" element={<PublicProfile />} />
-          <Route path="/finanzas" element={user ? <Wallet /> : <Navigate to="/login" />} />
-          <Route path="/subasta" element={<Subasta />} />
-          <Route path="/planes" element={<Planes />} />
-          <Route path="/recargar" element={user ? <RecargarSaldo /> : <Navigate to="/login" />} />
+          <Route
+            path="/finanzas"
+            element={(
+              <ProtectedRoute>
+                <Wallet />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/subasta"
+            element={(
+              <ProtectedRoute>
+                <Subasta />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/planes"
+            element={(
+              <ProtectedRoute>
+                <Planes />
+              </ProtectedRoute>
+            )}
+          />
+          <Route
+            path="/recargar"
+            element={(
+              <ProtectedRoute>
+                <RecargarSaldo />
+              </ProtectedRoute>
+            )}
+          />
           <Route path="/terminos-y-condiciones" element={<TermsAndConditions />} />
           <Route path="*" element={<Navigate to="/" />} />
         </Routes>

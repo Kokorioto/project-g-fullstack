@@ -19,14 +19,17 @@ const balanceFormatter = new Intl.NumberFormat("es-CL", {
   minimumFractionDigits: 0,
 });
 
-const publicLinks = [
+const basePublicLinks = [
   { to: "/", label: "Inicio", exact: true },
-  // INICIO CAMBIO CORRECCIÓN DE ORTOGRAFÍA
+  // INICIO CAMBIO CORRECCI?"N DE ORTOGRAF??A
   { to: "/catalogo", label: "Catálogo" },
-  // FIN CAMBIO CORRECCIÓN DE ORTOGRAFÍA
+  // FIN CAMBIO CORRECCI?"N DE ORTOGRAF??A
+  { to: "/soporte", label: "Soporte" },
+];
+
+const authOnlyLinks = [
   { to: "/subasta", label: "Subasta" },
   { to: "/planes", label: "Planes" },
-  { to: "/soporte", label: "Soporte" },
 ];
 
 const MenuSection = ({ title, links, onNavigate }) => {
@@ -135,6 +138,11 @@ export default function Navbar() {
     ...(isAdmin ? [{ to: "/admin/retiros", label: "Pagos pendientes" }] : []),
     { to: "/soporte", label: "Soporte" },
   ];
+
+  const publicLinks = useMemo(
+    () => (user ? [...basePublicLinks, ...authOnlyLinks] : basePublicLinks),
+    [user]
+  );
 
   const renderLinks = (links) =>
     links.map((link) => (
