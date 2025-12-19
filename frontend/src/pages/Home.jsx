@@ -28,6 +28,14 @@ const highlights = [
 export default function Home() {
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
+  const secureNavigate = (target) => {
+    if (!isAuthenticated && (target === "/subasta" || target === "/planes")) {
+      navigate("/login");
+      return;
+    }
+    navigate(target);
+  };
+  const securePath = (target) => (!isAuthenticated && (target === "/subasta" || target === "/planes") ? "/login" : target);
 
   return (
     <div className="space-y-12">
@@ -45,14 +53,14 @@ export default function Home() {
               pensada para gamers y creadores.
             </p>
             <div className="flex flex-wrap gap-3">
-              <Button size="lg" onClick={() => navigate("/catalogo")}>
+              <Button size="lg" onClick={() => secureNavigate("/catalogo")}>
                 Ver catalogo
               </Button>
               <Button
                 size="lg"
                 variant="secondary"
                 className="bg-white/15 text-white border-white/25 hover:bg-white/25 hover:border-white/40"
-                onClick={() => navigate("/subasta")}
+                onClick={() => secureNavigate("/subasta")}
               >
                 Ver subastas en vivo
               </Button>
@@ -86,7 +94,10 @@ export default function Home() {
             <CardBody className="space-y-3">
               <CardTitle className="text-xl">{item.title}</CardTitle>
               <p className="text-sm text-slate-600">{item.description}</p>
-              <Link to={item.cta.to} className="inline-flex items-center text-sm font-semibold text-indigo-600 hover:text-indigo-500">
+              <Link
+                to={securePath(item.cta.to)}
+                className="inline-flex items-center text-sm font-semibold text-indigo-600 hover:text-indigo-500"
+              >
                 {item.cta.label}
                 <svg
                   xmlns="http://www.w3.org/2000/svg"

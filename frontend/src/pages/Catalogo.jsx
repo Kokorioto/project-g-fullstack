@@ -1,6 +1,7 @@
 ﻿import React, { useEffect, useMemo, useState } from "react";
 import apiClient, { getUsersPresence, listAuctions, listGames } from "../services/api";
 import { Link } from "react-router-dom";
+import { useAuth } from "../context/AuthContext";
 import { useShop } from "../context/ShopContext";
 import Button from "../components/ui/Button";
 import Card, { CardBody, CardTitle } from "../components/ui/Card";
@@ -34,6 +35,7 @@ const getAuctionPreview = (auction) => {
 };
 
 export default function Catalogo() {
+  const { isAuthenticated } = useAuth();
   const { products, fetchProducts, isLoadingProducts, meta, productFilters } = useShop();
   const [searchQuery, setSearchQuery] = useState(productFilters.search);
   const [selectedCategories, setSelectedCategories] = useState(productFilters.categories);
@@ -63,6 +65,10 @@ export default function Catalogo() {
   }, []);
 
   useEffect(() => {
+    if (!isAuthenticated) {
+      setLiveAuctions([]);
+      return;
+    }
     const loadAuctions = async () => {
       try {
         const { data } = await listAuctions();
@@ -72,7 +78,7 @@ export default function Catalogo() {
       }
     };
     loadAuctions();
-  }, []);
+  }, [isAuthenticated]);
 
   useEffect(() => {
     setSearchQuery(productFilters.search);

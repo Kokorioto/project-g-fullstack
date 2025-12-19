@@ -175,8 +175,6 @@ export async function listAuctionMessages(req, res, next) {
 
     if (auctionRows.length === 0) return res.status(404).json({ message: "Subasta no encontrada" });
 
-
-
     const { rows } = await pool.query(
 
       `SELECT m.id,
@@ -248,6 +246,8 @@ export async function postAuctionMessage(req, res, next) {
     const { rows: auctionRows } = await pool.query(`SELECT id FROM auctions WHERE id=$1 LIMIT 1`, [auctionId]);
 
     if (auctionRows.length === 0) return res.status(404).json({ message: "Subasta no encontrada" });
+
+    console.info("[auction-chat] POST mensaje", { auctionId, userId, len: safeText.length });
 
 
 

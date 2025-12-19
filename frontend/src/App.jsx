@@ -33,6 +33,7 @@ export default function App() {
   const { user } = useAuth();
   const isAdmin = user && (user.role === 'admin' || user.isSuperadmin);
   const canModerate = user && (user.role === 'admin' || user.role === 'moderator' || user.isSuperadmin);
+  const RequireAuth = ({ children }) => (user ? children : <Navigate to="/login" replace />);
   return (
     <>
       <Navbar />
@@ -63,8 +64,8 @@ export default function App() {
           <Route path="/soporte" element={<Soporte />} />
           <Route path="/perfil-publico/:id" element={<PublicProfile />} />
           <Route path="/finanzas" element={user ? <Wallet /> : <Navigate to="/login" />} />
-          <Route path="/subasta" element={<Subasta />} />
-          <Route path="/planes" element={<Planes />} />
+          <Route path="/subasta" element={<RequireAuth><Subasta /></RequireAuth>} />
+          <Route path="/planes" element={<RequireAuth><Planes /></RequireAuth>} />
           <Route path="/recargar" element={user ? <RecargarSaldo /> : <Navigate to="/login" />} />
           <Route path="/terminos-y-condiciones" element={<TermsAndConditions />} />
           <Route path="*" element={<Navigate to="/" />} />

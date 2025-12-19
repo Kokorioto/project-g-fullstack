@@ -5,7 +5,7 @@ import { updateLastSeen } from "../middlewares/updateLastSeen.js";
 
 const router = express.Router();
 
-router.get("/", listPlans);
+router.get("/", verifyToken, updateLastSeen, listPlans);
 router.get("/me", verifyToken, updateLastSeen, getMyPlan);
 router.post("/subscribe", verifyToken, updateLastSeen, subscribePlan);
 

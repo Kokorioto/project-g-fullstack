@@ -127,9 +127,15 @@ async function ensurePaymentStatusValues() {
 // Middleware
 const defaultOrigins = ["http://localhost:5173", "http://127.0.0.1:5173"];
 const rawOrigins = process.env.CORS_ALLOWED_ORIGINS || process.env.CORS_ORIGIN || "";
-const allowedOrigins = (rawOrigins ? rawOrigins.split(",") : defaultOrigins)
-  .map((origin) => origin.trim())
-  .filter(Boolean);
+const extraFrontend = process.env.FRONTEND_BASE_URL || process.env.FRONTEND_URL || "";
+const allowedOrigins = Array.from(
+  new Set(
+    (rawOrigins ? rawOrigins.split(",") : defaultOrigins)
+      .concat(extraFrontend ? [extraFrontend] : [])
+      .map((origin) => origin.trim())
+      .filter(Boolean)
+  )
+);
 
 const corsOptions = {
   origin: (origin, callback) => {

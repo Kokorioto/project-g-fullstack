@@ -13,6 +13,7 @@ import {
   getAuction as getAuctionApi,
   // INICIO CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
   listAuctionMessages,
+  sendAuctionMessage,
   // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
 } from "../services/api";
 import apiClient from "../services/api";
@@ -285,7 +286,12 @@ export default function Subasta() {
   const canHost = isPro && !requireLogin;
 
   const buildWsUrl = () => {
-    const base = apiClient.defaults.baseURL || "http://localhost:3001/api";
+    let base = apiClient.defaults.baseURL || null;
+    if (!base && typeof window !== "undefined") {
+      const origin = window.location?.origin?.replace(/\/+$/, "") || "";
+      base = `${origin}/api`;
+    }
+    if (!base) base = "http://localhost:3001/api";
     try {
       const url = new URL(base);
       url.pathname = "/ws";
@@ -339,11 +345,61 @@ export default function Subasta() {
       } else {
         setChatMessages((prev) => (prev && prev.length ? prev : initialChat));
       }
-    } catch {
-      /* ignore */
+    } catch (err) {
+      const url = `${apiClient.defaults.baseURL || ""}/auctions/${auction.id}/messages`;
+      const status = err?.response?.status;
+      const body = err?.response?.data || err?.message;
+      console.error("[auction-chat] fallo GET", url, status, body);
     }
   };
   // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
+
+  const sendChatMessage = async () => {
+    const textValue = chatInput.trim();
+    if (!textValue || !auction?.id) return;
+    const msg = {
+      id: crypto.randomUUID ? crypto.randomUUID() : `local-${Date.now()}`,
+      author: viewerName,
+      message: textValue,
+      userId: viewerId,
+      timestamp: new Date(),
+    };
+
+    chatIdsRef.current.add(msg.id);
+    setChatMessages((prev) => [...prev, msg]);
+    setChatInput("");
+
+    let sentViaWs = false;
+    if (wsRef.current && wsRef.current.readyState === WebSocket.OPEN) {
+      try {
+        sendWs({
+          type: "auction:chat",
+          auctionId: auction.id,
+          message: msg.message,
+          author: msg.author,
+          userId: msg.userId,
+          id: msg.id,
+          clientId: msg.id,
+        });
+        sentViaWs = true;
+      } catch (err) {
+        console.warn("[auction-chat] WS send fallo, se usa POST", err?.message || err);
+      }
+    }
+
+    if (!sentViaWs) {
+      try {
+        const resp = await sendAuctionMessage(auction.id, { message: msg.message });
+        if (resp?.data?.id) chatIdsRef.current.add(resp.data.id);
+        console.info("[auction-chat] POST /auctions/:id/messages", resp?.status || resp?.statusText || "ok");
+      } catch (err) {
+        const status = err?.response?.status;
+        const body = err?.response?.data || err?.message;
+        console.error("[auction-chat] POST /auctions/:id/messages fallo", status, body);
+        addToast?.("No pudimos enviar el mensaje. Reintenta.", "error");
+      }
+    }
+  };
 
   const loadLiveAuction = async () => {
     setLoading(true);
@@ -418,6 +474,7 @@ export default function Subasta() {
       const url = buildWsUrl();
       if (!url) return;
       try {
+        console.info("[auction-chat] conectando WS", url);
         const ws = new WebSocket(url);
         wsRef.current = ws;
         ws.onopen = () => {
@@ -427,8 +484,9 @@ export default function Subasta() {
             sendWs({ type: "auction:join", auctionId: current.id, role: latestIsHostRef.current ? "host" : "viewer" });
           }
         };
-        ws.onerror = () => {
+        ws.onerror = (ev) => {
           setWsReady(false);
+          console.error("[auction-chat] WS error", ev?.message || ev?.type || ev);
         };
         ws.onclose = () => {
           setWsReady(false);
@@ -1263,26 +1321,7 @@ export default function Subasta() {
                 onSubmit={(e) => {
                   e.preventDefault();
                   if (!chatInput.trim()) return;
-                  const msg = {
-                    id: crypto.randomUUID ? crypto.randomUUID() : `local-${Date.now()}`,
-                    author: viewerName,
-                    message: chatInput.trim(),
-                    userId: viewerId,
-                    timestamp: new Date(),
-                  };
-                  if (auction?.id) {
-                    // Enviar solo por WS; el servidor guarda y hace broadcast. Evitamos doble emisión/duplicados.
-                    sendWs({
-                      type: "auction:chat",
-                      auctionId: auction.id,
-                      message: msg.message,
-                      author: msg.author,
-                      userId: msg.userId,
-                      id: msg.id,
-                      clientId: msg.id,
-                    });
-                  }
-                  setChatInput("");
+                  sendChatMessage();
                 }}
               >
                 <input

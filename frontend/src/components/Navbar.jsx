@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Link, NavLink } from "react-router-dom";
 import { useAuth } from "../context/AuthContext";
-import { useShop } from "../context/ShopContext";
 import NotificationBell from "./NotificationBell.jsx";
 import { ENABLE_PURCHASE_ORDERS } from "../config/features.js";
 
@@ -19,13 +18,11 @@ const balanceFormatter = new Intl.NumberFormat("es-CL", {
   minimumFractionDigits: 0,
 });
 
-const publicLinks = [
+const basePublicLinks = [
   { to: "/", label: "Inicio", exact: true },
   // INICIO CAMBIO CORRECCIÓN DE ORTOGRAFÍA
   { to: "/catalogo", label: "Catálogo" },
   // FIN CAMBIO CORRECCIÓN DE ORTOGRAFÍA
-  { to: "/subasta", label: "Subasta" },
-  { to: "/planes", label: "Planes" },
   { to: "/soporte", label: "Soporte" },
 ];
 
@@ -52,8 +49,6 @@ const MenuSection = ({ title, links, onNavigate }) => {
 
 export default function Navbar() {
   const { user, logout, refreshCurrentUser } = useAuth();
-  const { cartItems } = useShop();
-  const [openCart, setOpenCart] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [refreshingUser, setRefreshingUser] = useState(false);
   const menuRef = useRef(null);
@@ -143,6 +138,14 @@ export default function Navbar() {
       </NavLink>
     ));
 
+  const primaryLinks = useMemo(() => {
+    const links = [...basePublicLinks];
+    if (user) {
+      links.splice(2, 0, { to: "/subasta", label: "Subasta" }, { to: "/planes", label: "Planes" });
+    }
+    return links;
+  }, [user]);
+
   return (
     <>
       <nav className="bg-gradient-to-r from-slate-950 via-slate-900 to-slate-800 text-white shadow-md">
@@ -154,7 +157,7 @@ export default function Navbar() {
               </span>
               <span className="text-base font-semibold tracking-tight text-white">Project G</span>
             </Link>
-            <div className="hidden md:flex items-center gap-1">{renderLinks(publicLinks)}</div>
+            <div className="hidden md:flex items-center gap-1">{renderLinks(primaryLinks)}</div>
           </div>
 
           <div className="flex items-center gap-3">
@@ -277,7 +280,7 @@ export default function Navbar() {
 
         <div className="md:hidden border-t border-white/10 bg-slate-900/60 backdrop-blur">
           <div className="max-w-6xl mx-auto px-4 py-2 flex items-center gap-2 overflow-x-auto">
-            {renderLinks(publicLinks)}
+            {renderLinks(primaryLinks)}
             {user && (
               <>
                 <NavLink to="/publicar" className={linkStyle}>
