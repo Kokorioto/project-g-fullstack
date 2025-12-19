@@ -131,11 +131,6 @@ export default function Navbar() {
     { to: "/soporte", label: "Soporte" },
   ];
 
-  const publicLinks = useMemo(
-    () => (user ? [...basePublicLinks, ...authOnlyLinks] : basePublicLinks),
-    [user]
-  );
-
   const renderLinks = (links) =>
     links.map((link) => (
       <NavLink key={link.to} to={link.to} end={link.exact} className={linkStyle}>

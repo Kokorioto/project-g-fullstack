@@ -1,7 +1,7 @@
 export const TERMS_TITLE = "TÉRMINOS Y CONDICIONES DE USO DE “PROJECT G”";
 export const TERMS_UPDATED_AT = "Última actualización: [●]";
 
-export const TERMS_TEXT = `(1. Identificación del proveedor, rol y aceptación de los Términos
+export const TERMS_TEXT = `1. Identificación del proveedor, rol y aceptación de los Términos
 
 1.1. Los presentes Términos y Condiciones de Uso (en adelante, los “Términos”, “TyC”) regulan el acceso y uso de la plataforma web denominada “Project G” (en adelante, la “Plataforma”), destinada a la intermediación en la contratación y/o compraventa de bienes y servicios digitales entre usuarios.
 
@@ -224,4 +224,4 @@ c) exista orden de autoridad competente.
 
 22. Aceptación expresa
 
-22.1. Al hacer clic en “Acepto los Términos y Condiciones”, registrarte o utilizar la Plataforma, declaras expresamente que has leído, entiendes y aceptas estos TyC.)`;
+22.1. Al hacer clic en “Acepto los Términos y Condiciones”, registrarte o utilizar la Plataforma, declaras expresamente que has leído, entiendes y aceptas estos TyC.`;
