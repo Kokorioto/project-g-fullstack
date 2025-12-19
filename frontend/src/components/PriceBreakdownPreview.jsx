@@ -12,12 +12,14 @@ const currencyFormatter = new Intl.NumberFormat("es-CL", {
   minimumFractionDigits: 0,
 });
 
-export default function PriceBreakdownPreview({ priceBase = 0, className = "" }) {
+export default function PriceBreakdownPreview({ priceBase = 0, className = "", compact = false }) {
   const breakdown = useMemo(() => calculateOrderPricing(priceBase, 1), [priceBase]);
 
   return (
     <div
-      className={`space-y-1 rounded-lg border border-slate-100 bg-slate-50 px-3 py-2 text-[11px] text-slate-600 ${className}`}
+      className={`rounded-lg border border-slate-100 bg-slate-50 text-[11px] text-slate-600 ${
+        compact ? "space-y-0.5 px-3 py-2" : "space-y-1 px-3 py-2"
+      } ${className}`}
     >
       <div className="flex justify-between">
         <span>Precio base</span>

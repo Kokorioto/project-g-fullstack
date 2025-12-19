@@ -17,6 +17,7 @@ import {
   // FIN CAMBIO CHAT SUBASTA -> POLLING COMO CHAT DE Ã“RDENES
 } from "../services/api";
 import apiClient from "../services/api";
+import PriceBreakdownPreview from "../components/PriceBreakdownPreview.jsx";
 
 const currencyFormatter = new Intl.NumberFormat("es-CL", {
   style: "currency",
@@ -284,6 +285,11 @@ export default function Subasta() {
   );
   const isPro = (user?.premium_plan || user?.premiumPlan || "free") === "pro";
   const canHost = isPro && !requireLogin;
+  const currentBidBase = useMemo(
+    () => Math.max(Number(auction?.currentBid || auction?.startAmount || 0), 0),
+    [auction?.currentBid, auction?.startAmount]
+  );
+  const modalBidBase = useMemo(() => Math.max(Number(confirmingBid || 0), 0), [confirmingBid]);
 
   const buildWsUrl = () => {
     let base = apiClient.defaults.baseURL || null;
@@ -1075,6 +1081,9 @@ export default function Subasta() {
                     {currencyFormatter.format(auction.currentBid)} CLP
                   </p>
                   <p className="text-xs text-slate-400">Incrementos de {currencyFormatter.format(auction.increment)}</p>
+                  <div className="mt-2 w-64 ml-auto">
+                    <PriceBreakdownPreview priceBase={currentBidBase} compact />
+                  </div>
                 </div>
               </div>
 
@@ -1348,7 +1357,7 @@ export default function Subasta() {
             <p className="text-sm font-semibold text-indigo-500 uppercase tracking-wide">Explora subastas en vivo</p>
             <h2 className="text-2xl font-semibold text-slate-900">Busca tu mejor subasta</h2>
             <p className="text-sm text-slate-500">
-              Todos pueden ver y pujar en las subastas activas. Si tienes Plan Pro podras crear tu propia sala.
+              Todos pueden ver y pujar en las subastas activas. Si tienes Plan Premium podras crear tu propia sala.
             </p>
           </div>
 
@@ -1522,6 +1531,7 @@ export default function Subasta() {
             <p className="text-sm text-slate-600">
               Vas a ofertar {currencyFormatter.format(confirmingBid)}. ¿Deseas continuar?
             </p>
+            <PriceBreakdownPreview priceBase={modalBidBase} compact className="mt-1" />
             <div className="flex justify-end gap-2">
               <button
                 type="button"
