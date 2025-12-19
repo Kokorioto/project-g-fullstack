@@ -20,7 +20,7 @@ const balanceFormatter = new Intl.NumberFormat("es-CL", {
 
 const basePublicLinks = [
   { to: "/", label: "Inicio", exact: true },
-  // INICIO CAMBIO CORRECCIÓN DE ORTOGRAFÍA
+  // INICIO CAMBIO CORRECCI?"N DE ORTOGRAF??A
   { to: "/catalogo", label: "Catálogo" },
   // FIN CAMBIO CORRECCIÓN DE ORTOGRAFÍA
   { to: "/soporte", label: "Soporte" },
@@ -130,6 +130,11 @@ export default function Navbar() {
     ...(isAdmin ? [{ to: "/admin/retiros", label: "Pagos pendientes" }] : []),
     { to: "/soporte", label: "Soporte" },
   ];
+
+  const publicLinks = useMemo(
+    () => (user ? [...basePublicLinks, ...authOnlyLinks] : basePublicLinks),
+    [user]
+  );
 
   const renderLinks = (links) =>
     links.map((link) => (
